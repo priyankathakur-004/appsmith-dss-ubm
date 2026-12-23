@@ -1,0 +1,61 @@
+{
+  "backgroundColor": "transparent",
+  "borderColor": "transparent",
+  "borderRadius": "0px",
+  "borderWidth": "0",
+  "bottomRow": 24,
+  "boxShadow": "none",
+  "defaultModel": "{{{data:mergeDashboardData.mergeData().dashboardSummary}}}",
+  "dynamicBindingPathList": [
+    {
+      "key": "theme"
+    },
+    {
+      "key": "defaultModel"
+    }
+  ],
+  "dynamicHeight": "FIXED",
+  "dynamicTriggerPathList": [
+    {
+      "key": "onResetClick"
+    }
+  ],
+  "events": [
+    "onResetClick"
+  ],
+  "isCanvas": false,
+  "isLoading": false,
+  "isSearchWildcard": true,
+  "isVisible": true,
+  "key": "8ptnh9o92i",
+  "leftColumn": 0,
+  "maxDynamicHeight": 9000,
+  "minDynamicHeight": 4,
+  "mobileBottomRow": 31,
+  "mobileLeftColumn": 0,
+  "mobileRightColumn": 12,
+  "mobileTopRow": 1,
+  "needsErrorInfo": false,
+  "onResetClick": "{{showAlert('Successfully reset!!', '');}}",
+  "parentColumnSpace": 19.40625,
+  "parentId": "b7rr90qf14",
+  "parentRowSpace": 10,
+  "renderMode": "CANVAS",
+  "rightColumn": 33,
+  "srcDoc": {
+    "css": ".app {\n  font-family: system-ui;\n  background: #fff;\n  padding: 20px;\n  border-radius: 10px;\n  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);\n}\n\nh2 {\n  margin-top: 20px;\n  font-size: 18px;\n}\n\ntable {\n  width: 100%;\n  border-collapse: collapse;\n  margin-top: 10px;\n  margin-bottom: 20px;\n}\n\ntable th, table td {\n  border: 1px solid #ddd;\n  padding: 8px;\n  text-align: left;\n}\n\ntable th {\n  background-color: #f5f5f5;\n}",
+    "html": "<!-- no need to write html, head, body tags, it is handled by the widget -->\n<div id=\"root\"></div>\n",
+    "js": "import React, { useState, useEffect } from \"https://esm.sh/react@18.2.0\";\nimport ReactDOM from \"https://esm.sh/react-dom@18.2.0\";\nfunction App() {\n  const [summary, setSummary] = useState([]);\n  const formatCurrency = amount => Number(amount).toLocaleString(undefined, {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2\n  });\n\n  // Read data from appsmith.model\n  const updateFromModel = () => {\n    const arr = appsmith?.model?.data || [];\n    setSummary(arr);\n  };\n\n  // On Mount + Auto-refresh every 1 second\n  useEffect(() => {\n    updateFromModel();\n    const interval = setInterval(() => {\n      const latest = appsmith?.model?.data || [];\n\n      // Only update if data actually changed\n      if (JSON.stringify(latest) !== JSON.stringify(summary)) {\n        setSummary(latest);\n      }\n    }, 1000);\n    return () => clearInterval(interval);\n  }, [summary]);\n  if (!summary || summary.length === 0) {\n    return /*#__PURE__*/React.createElement(\"div\", {\n      className: \"no-data\"\n    }, \"Data is Loading...\");\n  }\n  return /*#__PURE__*/React.createElement(\"div\", {\n    className: \"app\"\n  }, /*#__PURE__*/React.createElement(\"h2\", null, \"Invoices Processed\"), /*#__PURE__*/React.createElement(\"table\", {\n    className: \"summary-table\"\n  }, /*#__PURE__*/React.createElement(\"thead\", null, /*#__PURE__*/React.createElement(\"tr\", null, /*#__PURE__*/React.createElement(\"th\", null, \"# Invoices\"), /*#__PURE__*/React.createElement(\"th\", null, \"Processed\"), /*#__PURE__*/React.createElement(\"th\", null, \"Total $ value Invoices\"), /*#__PURE__*/React.createElement(\"th\", null, \"Paid on Time\"))), /*#__PURE__*/React.createElement(\"tbody\", null, summary.map((row, index) => /*#__PURE__*/React.createElement(\"tr\", {\n    key: index\n  }, /*#__PURE__*/React.createElement(\"td\", null, row.total_expected_invoices || 0), /*#__PURE__*/React.createElement(\"td\", null, row.processed || 0), /*#__PURE__*/React.createElement(\"td\", null, \"$\", formatCurrency(row.total_expected_amount)), /*#__PURE__*/React.createElement(\"td\", null, row.percent_paid_on_time, \"%\"))))));\n}\n\n// Render\nappsmith.onReady(() => {\n  ReactDOM.render(/*#__PURE__*/React.createElement(App, null), document.getElementById(\"root\"));\n});"
+  },
+  "theme": "{{appsmith.theme}}",
+  "topRow": 1,
+  "type": "CUSTOM_WIDGET",
+  "uncompiledSrcDoc": {
+    "css": ".app {\n  font-family: system-ui;\n  background: #fff;\n  padding: 20px;\n  border-radius: 10px;\n  box-shadow: 0 0 10px rgba(0,0,0,0.1);\n}\n\nh2 {\n  margin-top: 20px;\n  font-size: 18px;\n}\n\ntable {\n  width: 100%;\n  border-collapse: collapse;\n  margin-top: 10px;\n  margin-bottom: 20px;\n}\n\ntable th, table td {\n  border: 1px solid #ddd;\n  padding: 8px;\n  text-align: left;\n}\n\ntable th {\n  background-color: #f5f5f5;\n}\n",
+    "html": "<!-- no need to write html, head, body tags, it is handled by the widget -->\n<div id=\"root\"></div>\n",
+    "js": "import React, { useState, useEffect } from \"https://esm.sh/react@18.2.0\";\nimport ReactDOM from \"https://esm.sh/react-dom@18.2.0\";\n\nfunction App() {\n  const [summary, setSummary] = useState([]);\n\n  const formatCurrency = (amount) =>\n    Number(amount).toLocaleString(undefined, {\n      minimumFractionDigits: 2,\n      maximumFractionDigits: 2,\n    });\n\n  // Read data from appsmith.model\n  const updateFromModel = () => {\n    const arr = appsmith?.model?.data || [];\n    setSummary(arr);\n  };\n\n  // On Mount + Auto-refresh every 1 second\n  useEffect(() => {\n    updateFromModel();\n\n    const interval = setInterval(() => {\n      const latest = appsmith?.model?.data || [];\n\n      // Only update if data actually changed\n      if (JSON.stringify(latest) !== JSON.stringify(summary)) {\n        setSummary(latest);\n      }\n    }, 1000);\n\n    return () => clearInterval(interval);\n  }, [summary]);\n\n  if (!summary || summary.length === 0) {\n    return <div className=\"no-data\">Data is Loading...</div>;\n  }\n\n  return (\n    <div className=\"app\">\n      <h2>Invoices Processed</h2>\n      <table className=\"summary-table\">\n        <thead>\n          <tr>\n            <th># Invoices</th>\n            <th>Processed</th>\n            <th>Total $ value Invoices</th>\n            <th>Paid on Time</th>\n          </tr>\n        </thead>\n\n        <tbody>\n          {summary.map((row, index) => (\n            <tr key={index}>\n              <td>{row.total_expected_invoices || 0}</td>\n              <td>{row.processed || 0}</td>\n              <td>${formatCurrency(row.total_expected_amount)}</td>\n              <td>{row.percent_paid_on_time}%</td>\n            </tr>\n          ))}\n        </tbody>\n      </table>\n    </div>\n  );\n}\n\n// Render\nappsmith.onReady(() => {\n  ReactDOM.render(<App />, document.getElementById(\"root\"));\n});\n"
+  },
+  "version": 1,
+  "widgetId": "rvfhjtri0a",
+  "widgetName": "Custom2"
+}

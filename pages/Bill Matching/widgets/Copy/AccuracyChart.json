@@ -1,0 +1,72 @@
+{
+  "accentColor": "{{appsmith.theme.colors.primaryColor}}",
+  "allowScroll": false,
+  "animateLoading": true,
+  "backgroundColor": "#1e293b",
+  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+  "bottomRow": 180,
+  "boxShadow": "{{appsmith.theme.boxShadow.appBoxShadow}}",
+  "chartData": "{{appsmith.store.matchChartData?.accuracy || {}}}",
+  "chartName": "Accuracy Breakdown",
+  "chartType": "CUSTOM_ECHART",
+  "customEChartConfig": "{{ ((chartType) => ( \n{\n  title: {\n    text: appsmith.store.matchChartData?.accuracy?.[0]?.data?.length\n      ? ''\n      : 'No chart data to display',\n    left: 'center',\n    top: 'center',\n    textStyle: {\n      color: '#888',\n      fontSize: 16\n    }\n  },\n  tooltip: {\n    trigger: \"item\",\n    formatter: \"{b}: {c} ({d}%)\"\n  },\n  legend: {\n    top: \"10px\",\n    left: \"20px\",\n    right: \"30px\",\n    orient: \"horizontal\",\n    type: \"scroll\",\n    pageButtonGap:10,\n   pageButtonPosition: \"end\",\n    pageIconSize: 12, \n    itemGap: 20, \n    data: (appsmith.store.matchChartData?.accuracy?.[0]?.data || []).map(item => item.x)\n  },\n  series: [\n    {\n      name: \"Breakdown\",\n      type: \"pie\",\n      radius: \"40%\",\n      data: (appsmith.store.matchChartData?.accuracy?.[0]?.data || []).map(item => ({\n        value: item.y,\n        name: item.x,\n        itemStyle: {\n          color: item.fillColor || item.color\n        }\n      })),\n      emphasis: {\n        itemStyle: {\n          shadowBlur: 10,\n          shadowOffsetX: 0,\n          shadowColor: \"rgba(0, 0, 0, 0.5)\"\n        }\n      }\n    }\n  ]\n}\n\n))(AccuracyChart.chartType) }}",
+  "customFusionChartConfig": "{{\n{\n  \"type\": \"custom_echart\",\n  \"config\": {\n    \"tooltip\": {\n      \"trigger\": \"item\"\n    },\n    \"legend\": {\n      \"top\": \"5%\",\n      \"left\": \"center\"\n    },\n    \"series\": [\n      {\n        \"name\": \"Breakdown\",\n        \"type\": \"pie\",\n        \"radius\": \"70%\",\n        \"data\": (appsmith.store.matchChartData?.accuracy?.[0]?.data || []).map(item => ({\n          \"value\": item.y,\n          \"name\": item.x,\n          \"itemStyle\": { \"color\": item.color }\n        }))\n      }\n    ]\n  }\n}\n}}\n",
+  "dynamicBindingPathList": [
+    {
+      "key": "borderRadius"
+    },
+    {
+      "key": "accentColor"
+    },
+    {
+      "key": "fontFamily"
+    },
+    {
+      "key": "chartData"
+    },
+    {
+      "key": "customFusionChartConfig"
+    },
+    {
+      "key": "customEChartConfig"
+    }
+  ],
+  "dynamicHeight": "FIXED",
+  "dynamicPropertyPathList": [
+    {
+      "key": "chartData"
+    }
+  ],
+  "dynamicTriggerPathList": [],
+  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+  "isLoading": false,
+  "isVisible": true,
+  "key": "8o3ocz3atl",
+  "labelOrientation": "auto",
+  "leftColumn": 36,
+  "maxDynamicHeight": 9000,
+  "minDynamicHeight": 4,
+  "minWidth": 450,
+  "mobileBottomRow": 80,
+  "mobileLeftColumn": 39,
+  "mobileRightColumn": 64,
+  "mobileTopRow": 49,
+  "needsErrorInfo": false,
+  "originalBottomRow": 85,
+  "originalTopRow": 52,
+  "parentColumnSpace": 15,
+  "parentId": "em5x1psh2b",
+  "parentRowSpace": 10,
+  "renderMode": "CANVAS",
+  "responsiveBehavior": "fill",
+  "rightColumn": 63,
+  "setAdaptiveYMin": false,
+  "showDataPointLabel": true,
+  "topRow": 147,
+  "type": "CHART_WIDGET",
+  "version": 1,
+  "widgetId": "fl1wuvnvfk",
+  "widgetName": "AccuracyChart",
+  "xAxisName": "",
+  "yAxisName": ""
+}

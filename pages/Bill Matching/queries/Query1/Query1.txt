@@ -1,0 +1,6 @@
+SELECT br.id, br.client_account, bi.*
+FROM bill_management_v2.bill_records br
+LEFT JOIN bill_management_v2.bill_items bi
+    ON bi.bill_record_id = br.id
+WHERE br.client_account = '204690134-2'
+LIMIT 10;

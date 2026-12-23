@@ -1,0 +1,22 @@
+SELECT
+    br.invoice_number,
+    COUNT(ub.id) AS invoice_count
+FROM bill_management_v2.bill_records br
+LEFT JOIN bill_management_v2.unprocessed_bills ub 
+    ON ub.id = br.id
+WHERE 
+    br.customer_id = {{ Customers.selectedOptionValue }}
+
+    {{ StartDate.selectedDate 
+        ? "AND br.statement_date >= '" + moment(StartDate.selectedDate).format('YYYY-MM-DD') + "'" 
+        : "" 
+    }}
+
+    {{ EndDate.selectedDate 
+        ? "AND br.statement_date <= '" + moment(EndDate.selectedDate).format('YYYY-MM-DD') + "'" 
+        : "" 
+    }}
+
+GROUP BY 
+    br.invoice_number
+

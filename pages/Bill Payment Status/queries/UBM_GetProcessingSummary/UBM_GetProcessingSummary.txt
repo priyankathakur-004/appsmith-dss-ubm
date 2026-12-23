@@ -1,0 +1,42 @@
+SELECT
+    COUNT(DISTINCT bm.id) FILTER (
+        WHERE bm.customer_ready IS NOT NULL 
+          AND bm.deleted_at IS NULL
+    ) AS processed,
+
+    COUNT(DISTINCT bm.id) FILTER (
+        WHERE bm.customer_ready IS NULL 
+          AND bm.deleted_at IS NULL
+    ) AS not_processed,
+
+    COUNT(DISTINCT bm.id) FILTER (
+        WHERE bm.deleted_at IS NULL
+    ) AS total_invoices,
+		
+		SUM(bta.total_amount) AS total_invoice_amount
+
+FROM bill_management_v2.bill_records br
+LEFT JOIN bill_management_v2.bill_metas_bill_records bmbr 
+    ON bmbr.bill_record_id = br.id
+LEFT JOIN bill_management_v2.bill_metas bm 
+    ON bmbr.bill_meta_id = bm.id
+LEFT JOIN bill_management_v2.bills_total_amount bta 
+    ON bta.record_id = br.id
+
+WHERE 
+    br.customer_id = {{ Customers.selectedOptionValue }}
+		
+		{{ Vendors.selectedOptionValues && Vendors.selectedOptionValues.length > 0 
+			 ? "AND br.vendor_code IN (" + Vendors.selectedOptionValues.map(v => `'${v}'`).join(",") + ") " 
+			 : "" 
+		}}
+
+    {{ StartDate.selectedDate 
+        ? "AND bm.customer_ready >= '" + moment(StartDate.selectedDate).format('YYYY-MM-DD') + "'" 
+        : "" 
+    }}
+
+    {{ EndDate.selectedDate 
+        ? "AND bm.customer_ready <= '" + moment(EndDate.selectedDate).format('YYYY-MM-DD') + "'" 
+        : "" 
+    }};

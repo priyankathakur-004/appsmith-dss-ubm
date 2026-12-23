@@ -1,0 +1,72 @@
+{
+  "backgroundColor": "{{appsmith.theme.colors.backgroundColor}}",
+  "borderColor": "{{appsmith.theme.colors.backgroundColor}}",
+  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+  "borderWidth": "1",
+  "bottomRow": 187,
+  "boxShadow": "{{appsmith.theme.boxShadow.appBoxShadow}}",
+  "defaultModel": "{\n\t\"reviewCount\": 0 ,\n  \"unmatchedCount\": 0,\n  \"highConfidenceCount\": 0\n}",
+  "dynamicBindingPathList": [
+    {
+      "key": "theme"
+    },
+    {
+      "key": "borderRadius"
+    },
+    {
+      "key": "boxShadow"
+    },
+    {
+      "key": "backgroundColor"
+    },
+    {
+      "key": "borderColor"
+    }
+  ],
+  "dynamicHeight": "FIXED",
+  "dynamicTriggerPathList": [
+    {
+      "key": "onResetClick"
+    }
+  ],
+  "events": [
+    "onResetClick"
+  ],
+  "isCanvas": false,
+  "isLoading": false,
+  "isSearchWildcard": true,
+  "isVisible": true,
+  "key": "giy0j6o5gt",
+  "leftColumn": 31,
+  "maxDynamicHeight": 9000,
+  "minDynamicHeight": 4,
+  "mobileBottomRow": 166,
+  "mobileLeftColumn": 12,
+  "mobileRightColumn": 35,
+  "mobileTopRow": 136,
+  "needsErrorInfo": false,
+  "onResetClick": "{{showAlert('Successfully reset!!', '');}}",
+  "originalBottomRow": 92,
+  "originalTopRow": 88,
+  "parentColumnSpace": 20.03125,
+  "parentId": "em5x1psh2b",
+  "parentRowSpace": 10,
+  "renderMode": "CANVAS",
+  "rightColumn": 64,
+  "srcDoc": {
+    "css": ".legend-container {\n  display: flex;\n  gap: 30px;\n  align-items: center;\n  font-family: Inter, sans-serif;\n  font-size: 16px;\n  float: right;\n}\n\n.legend-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.dot {\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n}\n\n.review {\n  background-color: #F59E0B; /* Orange */\n}\n\n.unmatched {\n  background-color: #EF4444; /* Red */\n}\n\n.high-confidence {\n  background-color: #22C55E; /* Green */\n}\n\n.label {\n  color: #94a3b8;\n}\n\n.count {\n  font-weight: 600;\n  color: #111827;\n}",
+    "html": "<div class=\"legend-container\">\n  <div class=\"legend-item\">\n    <span class=\"dot review\"></span>\n    <span class=\"label\">Review</span>\n  </div>\n\n  <div class=\"legend-item\">\n    <span class=\"dot unmatched\"></span>\n    <span class=\"label\">Unmatched</span>\n  </div>\n\n  <div class=\"legend-item\">\n    <span class=\"dot high-confidence\"></span>\n    <span class=\"label\">High confidence</span>\n  </div>\n</div>\n",
+    "js": ""
+  },
+  "theme": "{{appsmith.theme}}",
+  "topRow": 183,
+  "type": "CUSTOM_WIDGET",
+  "uncompiledSrcDoc": {
+    "css": ".legend-container {\n  display: flex;\n  gap: 30px;\n  align-items: center;\n  font-family: Inter, sans-serif;\n  font-size: 16px;\n\tfloat: right;\n}\n\n.legend-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.dot {\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n}\n\n.review {\n  background-color: #F59E0B; /* Orange */\n}\n\n.unmatched {\n  background-color: #EF4444; /* Red */\n}\n\n.high-confidence {\n  background-color: #22C55E; /* Green */\n}\n\n.label {\n  color: #94a3b8;\n}\n\n.count {\n  font-weight: 600;\n  color: #111827;\n}\n",
+    "html": "<div class=\"legend-container\">\n  <div class=\"legend-item\">\n    <span class=\"dot review\"></span>\n    <span class=\"label\">Review</span>\n  </div>\n\n  <div class=\"legend-item\">\n    <span class=\"dot unmatched\"></span>\n    <span class=\"label\">Unmatched</span>\n  </div>\n\n  <div class=\"legend-item\">\n    <span class=\"dot high-confidence\"></span>\n    <span class=\"label\">High confidence</span>\n  </div>\n</div>\n",
+    "js": ""
+  },
+  "version": 1,
+  "widgetId": "8tbsd52oit",
+  "widgetName": "Custom1"
+}

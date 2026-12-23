@@ -1,0 +1,8 @@
+SELECT DISTINCT
+    c.ClientName AS name,
+    c.ClientName AS id
+FROM dbo.Client c
+WHERE c.IdProvider = 7
+    AND c.ClientName IS NOT NULL
+    AND c.ClientName != ''
+ORDER BY c.ClientName;

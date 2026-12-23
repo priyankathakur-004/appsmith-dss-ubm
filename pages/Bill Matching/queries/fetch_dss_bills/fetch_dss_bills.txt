@@ -1,0 +1,62 @@
+SELECT
+    bm.IdBill                        AS BillId,
+    v.VendorCode                     AS VendorCode,
+    bm.IdClientAccount               AS BillingId,
+    cas.ServiceAccountNumber         AS ServiceAccountId,
+    s.DefaultDescription             AS Commodity,
+    casal.IdCASALineItem             AS MeterId,
+    bc.BillClass                     AS VendorServiceType,
+    bm.CreatedOn                     AS CreatedAt
+		
+FROM dbo.Bill bm
+
+INNER JOIN dbo.ClientAccount ca
+    ON bm.IdClientAccount = ca.IdClientAccount
+    AND ca.IsInactive = 0
+
+INNER JOIN dbo.Client c
+    ON ca.IdClient = c.IdClient
+    AND c.IdProvider = 7
+
+INNER JOIN dbo.Vendor v
+    ON bm.IdVendor = v.IdVendor
+    AND v.IsInactive = 0
+
+INNER JOIN dbo.CAServiceAccount cas
+    ON bm.IdClientAccount = cas.IdClientAccount
+
+INNER JOIN dbo.CASALineItem casal
+    ON cas.IdCAServiceAccount = casal.IdCAServiceAccount
+
+LEFT JOIN dbo.BillClass bc
+    ON cas.Id_BillClass = bc.Id_BillClass
+
+LEFT JOIN dbo.Service s
+    ON casal.IdService = s.IdService
+
+WHERE 1=1
+
+    {{ CustomerSelect.selectedOptionLabel && 
+       CustomerSelect.selectedOptionValue !== "all"
+        ? "AND c.ClientName = '" + CustomerSelect.selectedOptionLabel + "'"
+        : "" 
+    }}
+
+    {{ UtilityTypeSelect.selectedOptionValue && 
+       UtilityTypeSelect.selectedOptionValue !== "all"
+        ? "AND LOWER(s.DefaultDescription) = LOWER('" + UtilityTypeSelect.selectedOptionValue + "')"
+        : "" 
+    }}
+
+    {{ StartDate.selectedDate
+        ? "AND bm.CreatedOn >= '" + StartDate.selectedDate + "'"
+        : "" 
+    }}
+
+    {{ EndDate.selectedDate
+        ? "AND bm.CreatedOn <= '" + EndDate.selectedDate + "'"
+        : "" 
+    }}
+
+ORDER BY bm.IdBill DESC
+OFFSET 0 ROWS FETCH NEXT 10000 ROWS ONLY;

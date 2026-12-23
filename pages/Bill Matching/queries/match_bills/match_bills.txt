@@ -1,0 +1,92 @@
+WITH dss AS (
+  SELECT *,
+    ROW_NUMBER() OVER (ORDER BY "BillId") AS dss_row,
+    REGEXP_REPLACE(LOWER(COALESCE("BillingId", '')), '[^a-z0-9]', '', 'g') AS n_billing,
+    REGEXP_REPLACE(LOWER(COALESCE("ServiceAccountId", '')), '[^a-z0-9]', '', 'g') AS n_sa,
+    REGEXP_REPLACE(LOWER(COALESCE("MeterId", '')), '[^a-z0-9]', '', 'g') AS n_meter
+  FROM json_to_recordset(
+    '{{JSON.stringify(fetch_dss_bills.data || []).split("'").join("''")}}'::json
+  ) AS x(
+    "BillId" text, "VendorCode" text, "BillingId" text,
+    "ServiceAccountId" text, "Commodity" text, "MeterId" text,
+    "VendorServiceType" text, "CustomerName" text, "CreatedAt" text
+  )
+),
+scored AS (
+  SELECT
+    d.dss_row,
+    d."BillId",
+		d."CreatedAt" as dss_created_date,
+    d."VendorCode"          AS dss_vendor,
+    COALESCE(va.vendor_code, '') AS ubm_vendor,
+    d."Commodity"           AS dss_commodity,
+    COALESCE(va.commodity, '')   AS ubm_commodity,
+    COALESCE(va.id::text, '') AS va_id,
+    va.id IS NOT NULL AS hard_gates_passed,
+    d."BillingId"           AS dss_billing,
+    COALESCE(va.client_account, '') AS ubm_billing,
+    d."ServiceAccountId"    AS dss_sa,
+    COALESCE(va.account_code, '')   AS ubm_sa,
+    d."MeterId"             AS dss_meter,
+    COALESCE(va.meter_serial, '')   AS ubm_meter,
+    d."VendorServiceType"   AS dss_stype,
+    COALESCE(va.bill_type, '')      AS ubm_stype,
+    CASE WHEN va.id IS NULL THEN 0.0 ELSE
+		(CASE WHEN LOWER(TRIM(d."VendorCode"))=LOWER(TRIM(va.vendor_code)) THEN 0.15 ELSE 0 END) +
+		(CASE WHEN LOWER(TRIM(d."Commodity"))=LOWER(TRIM(va.commodity)) THEN 0.15 ELSE 0 END) +
+		(CASE
+		 WHEN d.n_billing='' OR va.n_billing='' THEN 0.05
+		 WHEN d.n_billing=va.n_billing THEN 0.20
+		 WHEN LENGTH(d.n_billing)>=6 AND LENGTH(va.n_billing)>=6 AND RIGHT(d.n_billing,6)=RIGHT(va.n_billing,6) THEN 0.16
+		 ELSE 0 END) +
+		(CASE
+		 WHEN d.n_sa='' OR va.n_sa='' THEN 0.05
+		 WHEN d.n_sa=va.n_sa THEN 0.20
+		 WHEN LENGTH(d.n_sa)>=6 AND LENGTH(va.n_sa)>=6 AND RIGHT(d.n_sa,6)=RIGHT(va.n_sa,6) THEN 0.16
+		 ELSE 0 END) +
+		(CASE
+		 WHEN d.n_meter='' OR va.n_meter='' THEN 0.03
+		 WHEN d.n_meter=va.n_meter THEN 0.15
+		 WHEN LENGTH(d.n_meter)>=4 AND LENGTH(va.n_meter)>=4 AND RIGHT(d.n_meter,4)=RIGHT(va.n_meter,4) THEN 0.11
+		 WHEN POSITION(d.n_meter IN va.n_meter)>0 OR POSITION(va.n_meter IN d.n_meter)>0 THEN 0.08
+		 ELSE 0 END) +
+		(CASE
+		 WHEN NULLIF(TRIM(d."VendorServiceType"),'') IS NULL OR NULLIF(TRIM(va.bill_type),'') IS NULL THEN 0.03
+		 WHEN LOWER(TRIM(d."VendorServiceType"))=LOWER(TRIM(va.bill_type)) THEN 0.15
+		 WHEN LOWER(TRIM(d."VendorServiceType")) LIKE '%'||LOWER(TRIM(va.bill_type))||'%' 
+			 OR LOWER(TRIM(va.bill_type)) LIKE '%'||LOWER(TRIM(d."VendorServiceType"))||'%' THEN 0.11
+		 ELSE 0 END)
+	END AS match_score
+
+  FROM dss d
+  LEFT JOIN (
+    SELECT
+      id, vendor_code, commodity, client_account, account_code, meter_serial, bill_type,
+      REGEXP_REPLACE(LOWER(COALESCE(client_account, '')), '[^a-z0-9]', '', 'g') AS n_billing,
+      REGEXP_REPLACE(LOWER(COALESCE(account_code, '')), '[^a-z0-9]', '', 'g') AS n_sa,
+      REGEXP_REPLACE(LOWER(COALESCE(meter_serial, '')), '[^a-z0-9]', '', 'g') AS n_meter
+    FROM bill_management_v2.virtual_accounts
+  ) va
+    ON LOWER(TRIM(va.vendor_code)) = LOWER(TRIM(d."VendorCode"))
+    AND LOWER(TRIM(va.commodity)) = LOWER(TRIM(d."Commodity"))
+),
+ranked AS (
+  SELECT *,
+    ROW_NUMBER() OVER (PARTITION BY dss_row ORDER BY match_score DESC NULLS LAST) AS rn
+  FROM scored
+)
+SELECT
+  "BillId"        AS dss_bill_id,
+  dss_created_date,
+	va_id           AS virtual_account_id,
+  dss_vendor, ubm_vendor,
+  dss_commodity, ubm_commodity,
+  hard_gates_passed,
+  ROUND(match_score::numeric, 3) AS score,
+  dss_billing, ubm_billing,
+  dss_sa, ubm_sa,
+  dss_meter, ubm_meter,
+  dss_stype, ubm_stype
+FROM ranked
+WHERE rn = 1
+ORDER BY match_score DESC;

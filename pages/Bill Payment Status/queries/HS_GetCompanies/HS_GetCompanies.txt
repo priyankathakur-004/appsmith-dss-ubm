@@ -1,0 +1,7 @@
+{
+  "filterGroups":[{"filters":[] }],
+  "properties": [
+    "pear_id",
+    "name"
+  ]
+}

@@ -1,0 +1,7 @@
+SELECT DISTINCT
+    s.DefaultDescription AS label,
+    LOWER(s.DefaultDescription) AS value
+FROM dbo.Service s
+WHERE s.DefaultDescription IS NOT NULL
+    AND s.DefaultDescription != ''
+ORDER BY s.DefaultDescription;

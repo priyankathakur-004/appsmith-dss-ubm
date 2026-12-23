@@ -1,0 +1,11 @@
+{
+  "gitSyncId": "69b3c75b26f98c430b11739e_3b7f531d-2b9c-4b7b-8d80-bc4df43e086e",
+  "id": "Bill Payment Status_mergeDashboardData",
+  "unpublishedCollection": {
+    "name": "mergeDashboardData",
+    "pageId": "Bill Payment Status",
+    "pluginId": "js-plugin",
+    "pluginType": "JS",
+    "variables": []
+  }
+}

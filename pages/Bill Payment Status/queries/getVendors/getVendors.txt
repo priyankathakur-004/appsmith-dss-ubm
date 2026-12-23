@@ -1,0 +1,7 @@
+SELECT DISTINCT 
+    v.code, 
+    COALESCE(NULLIF(v.pretty_name, ''), v.code) AS pretty_name
+FROM bill_management_v2.vendors v
+LEFT JOIN bill_management_v2.bill_records br 
+    ON br.vendor_code = v.code
+WHERE br.customer_id = {{ Customers.selectedOptionValue }}

@@ -1,0 +1,64 @@
+{
+  "accentColor": "{{appsmith.theme.colors.primaryColor}}",
+  "allowScroll": false,
+  "animateLoading": true,
+  "backgroundColor": "#1e293b",
+  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+  "bottomRow": 180,
+  "boxShadow": "{{appsmith.theme.boxShadow.appBoxShadow}}",
+  "chartData": "{{appsmith.store.matchChartData?.trend || {}}}",
+  "chartName": "Match Rate Trend",
+  "chartType": "LINE_CHART",
+  "dynamicBindingPathList": [
+    {
+      "key": "borderRadius"
+    },
+    {
+      "key": "accentColor"
+    },
+    {
+      "key": "fontFamily"
+    },
+    {
+      "key": "chartData"
+    }
+  ],
+  "dynamicHeight": "FIXED",
+  "dynamicPropertyPathList": [
+    {
+      "key": "chartData"
+    }
+  ],
+  "dynamicTriggerPathList": [],
+  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+  "isLoading": false,
+  "isVisible": true,
+  "key": "6ssg81uvwd",
+  "labelOrientation": "auto",
+  "leftColumn": 0,
+  "maxDynamicHeight": 9000,
+  "minDynamicHeight": 4,
+  "minWidth": 450,
+  "mobileBottomRow": 80,
+  "mobileLeftColumn": 0,
+  "mobileRightColumn": 38,
+  "mobileTopRow": 49,
+  "needsErrorInfo": false,
+  "originalBottomRow": 85,
+  "originalTopRow": 52,
+  "parentColumnSpace": 15,
+  "parentId": "em5x1psh2b",
+  "parentRowSpace": 10,
+  "renderMode": "CANVAS",
+  "responsiveBehavior": "fill",
+  "rightColumn": 35,
+  "setAdaptiveYMin": false,
+  "showDataPointLabel": false,
+  "topRow": 147,
+  "type": "CHART_WIDGET",
+  "version": 1,
+  "widgetId": "2fb6znmgbg",
+  "widgetName": "TrendChart",
+  "xAxisName": "Day",
+  "yAxisName": "Count"
+}

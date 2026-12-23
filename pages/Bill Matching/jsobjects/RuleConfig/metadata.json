@@ -1,0 +1,11 @@
+{
+  "gitSyncId": "69b3c75b26f98c430b11739e_e6536716-7cb0-40d1-ae9d-e0a0d42fd3c6",
+  "id": "Bill Matching_RuleConfig",
+  "unpublishedCollection": {
+    "name": "RuleConfig",
+    "pageId": "Bill Matching",
+    "pluginId": "js-plugin",
+    "pluginType": "JS",
+    "variables": []
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "backgroundColor": "#FFFFFF",
+  "borderColor": "#ffffff",
+  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+  "borderWidth": "0",
+  "bottomRow": 190,
+  "boxShadow": "none",
+  "defaultModel": "{{{data:mergeDashboardData.mergeData()}}}",
+  "dynamicBindingPathList": [
+    {
+      "key": "theme"
+    },
+    {
+      "key": "borderRadius"
+    },
+    {
+      "key": "defaultModel"
+    }
+  ],
+  "dynamicHeight": "FIXED",
+  "dynamicTriggerPathList": [
+    {
+      "key": "onResetClick"
+    }
+  ],
+  "events": [
+    "onResetClick"
+  ],
+  "isCanvas": false,
+  "isLoading": false,
+  "isSearchWildcard": true,
+  "isVisible": true,
+  "key": "8ptnh9o92i",
+  "leftColumn": 0,
+  "maxDynamicHeight": 9000,
+  "minDynamicHeight": 4,
+  "mobileBottomRow": 55,
+  "mobileLeftColumn": 0,
+  "mobileRightColumn": 9,
+  "mobileTopRow": 25,
+  "needsErrorInfo": false,
+  "onResetClick": "{{showAlert('Successfully reset!!', '');}}",
+  "originalBottomRow": 190,
+  "originalTopRow": 87,
+  "parentColumnSpace": 19.71875,
+  "parentId": "h51ooyulzw",
+  "parentRowSpace": 10,
+  "renderMode": "CANVAS",
+  "rightColumn": 64,
+  "srcDoc": {
+    "css": ".app {\n  font-family: system-ui;\n  background: #fff;\n  padding: 20px;\n  border-radius: 10px;\n  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);\n  width: 100%;\n}\n\nh2 {\n  margin-top: 20px;\n  font-size: 18px;\n}\n\ntable {\n  width: 100%;\n  border-collapse: collapse;\n  margin-top: 10px;\n  margin-bottom: 20px;\n}\n\ntable th, table td {\n  border: 1px solid #ddd;\n  padding: 8px;\n  text-align: left;\n}\n\ntable th {\n  background-color: #f5f5f5;\n}\n\n.pagination {\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  margin-top: 10px;\n  gap: 10px;\n}\n\n.pagination button {\n  padding: 5px 12px;\n  border: 1px solid #ccc;\n  background: #fff;\n  cursor: pointer;\n  border-radius: 5px;\n}\n\n.pagination button:disabled {\n  cursor: default;\n  opacity: 0.5;\n}",
+    "html": "<html lang=\"en\"> \n\t<head> <!-- Includes all JS & CSS for the JavaScript Data Grid --> \n<script src=\"https://cdn.jsdelivr.net/npm/ag-grid-enterprise/dist/ag-grid-enterprise.min.js\"></script>\n\n\n\t</head> \n\t<body> <!-- Your Data Grid container --> \n\t  <div id=\"root\"></div> \n\t</body> \n</html>",
+    "js": "// =========================================================\n// 🔹 SAFELY Normalize Appsmith Data\n// =========================================================\nfunction normalizeData(model) {\n  if (!model || !model.data) return [];\n  return model.data.mergedInvoices || [];\n}\n\n// =========================================================\n// 🔹 Generate Dynamic Column Definitions\n// =========================================================\nfunction generateColumns(data) {\n  if (!Array.isArray(data) || data.length === 0) return [];\n  return Object.keys(data[0]).map(key => ({\n    headerName: key.replace(/_/g, \" \").replace(/\\b\\w/g, c => c.toUpperCase()),\n    field: key\n  }));\n}\nlet gridApi = null;\nlet gridOptions = null;\n\n// =========================================================\n// 🔹 RENDER GRID (Supports Pagination)\n// =========================================================\nfunction renderGrid(model) {\n  const rowData = normalizeData(model);\n  const columnDefs = generateColumns(rowData);\n  gridOptions = {\n    columnDefs,\n    rowData,\n    pagination: true,\n    paginationPageSize: 20,\n    paginationPageSizeSelector: true,\n    defaultColDef: {\n      sortable: true,\n      resizable: true,\n      filter: true,\n      enableRowGroup: true,\n      editable: false,\n      menuTabs: [\"filterMenuTab\"]\n    },\n    animateRows: true,\n    domLayout: \"autoHeight\",\n    popupParent: document.body,\n    onGridReady: params => {\n      gridApi = params.api;\n    }\n  };\n  const gridDiv = document.querySelector(\"#myGrid\");\n  gridDiv.innerHTML = \"\"; // Clear old grid instance\n\n  gridApi = agGrid.createGrid(gridDiv, gridOptions);\n}\n\n// =========================================================\n// 🔹 YOUR REACT APP\n// =========================================================\nimport React from \"https://esm.sh/react@18.2.0\";\nimport ReactDOM from \"https://esm.sh/react-dom@18.2.0\";\nfunction App() {\n  const data = appsmith.model.data || {};\n  const summary = data.dashboardSummary || [];\n  const formatCurrency = amount => Number(amount).toLocaleString(undefined, {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2\n  });\n  return /*#__PURE__*/React.createElement(\"div\", {\n    className: \"app\"\n  }, /*#__PURE__*/React.createElement(\"h2\", null, \"Detailed Table\"), /*#__PURE__*/React.createElement(\"div\", {\n    id: \"myGrid\",\n    className: \"ag-theme-alpine\",\n    style: {\n      width: \"100%\",\n      marginTop: \"10px\"\n    }\n  }));\n}\n\n// =========================================================\n// 🔹 APPSSMITH LIFECYCLE\n// =========================================================\nappsmith.onReady(() => {\n  ReactDOM.render(/*#__PURE__*/React.createElement(App, null), document.getElementById(\"root\"));\n\n  // Now this works because renderGrid is defined above\n  renderGrid(appsmith.model);\n  appsmith.onModelChange(newModel => {\n    renderGrid(newModel);\n  });\n});"
+  },
+  "theme": "{{appsmith.theme}}",
+  "topRow": 87,
+  "type": "CUSTOM_WIDGET",
+  "uncompiledSrcDoc": {
+    "css": ".app {\n  font-family: system-ui;\n  background: #fff;\n  padding: 20px;\n  border-radius: 10px;\n  box-shadow: 0 0 10px rgba(0,0,0,0.1);\n\twidth: 100%;\n}\n\nh2 {\n  margin-top: 20px;\n  font-size: 18px;\n}\n\ntable {\n  width: 100%;\n  border-collapse: collapse;\n  margin-top: 10px;\n  margin-bottom: 20px;\n}\n\ntable th, table td {\n  border: 1px solid #ddd;\n  padding: 8px;\n  text-align: left;\n}\n\ntable th {\n  background-color: #f5f5f5;\n}\n.pagination {\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  margin-top: 10px;\n  gap: 10px;\n}\n\n.pagination button {\n  padding: 5px 12px;\n  border: 1px solid #ccc;\n  background: #fff;\n  cursor: pointer;\n  border-radius: 5px;\n}\n\n.pagination button:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n",
+    "html": "<html lang=\"en\"> \n\t<head> <!-- Includes all JS & CSS for the JavaScript Data Grid --> \n<script src=\"https://cdn.jsdelivr.net/npm/ag-grid-enterprise/dist/ag-grid-enterprise.min.js\"></script>\n\n\n\t</head> \n\t<body> <!-- Your Data Grid container --> \n\t  <div id=\"root\"></div> \n\t</body> \n</html>",
+    "js": "// =========================================================\n// 🔹 SAFELY Normalize Appsmith Data\n// =========================================================\nfunction normalizeData(model) {\n  if (!model || !model.data) return [];\n  return model.data.mergedInvoices || [];\n}\n\n// =========================================================\n// 🔹 Generate Dynamic Column Definitions\n// =========================================================\nfunction generateColumns(data) {\n  if (!Array.isArray(data) || data.length === 0) return [];\n  return Object.keys(data[0]).map((key) => ({\n    headerName: key\n      .replace(/_/g, \" \")\n      .replace(/\\b\\w/g, (c) => c.toUpperCase()),\n    field: key,\n  }));\n}\n\nlet gridApi = null;\nlet gridOptions = null;\n\n// =========================================================\n// 🔹 RENDER GRID (Supports Pagination)\n// =========================================================\nfunction renderGrid(model) {\n  const rowData = normalizeData(model);\n  const columnDefs = generateColumns(rowData);\n\n  gridOptions = {\n    columnDefs,\n    rowData,\n    pagination: true,\n    paginationPageSize: 20,\n    paginationPageSizeSelector: true,\n    defaultColDef: {\n      sortable: true,\n      resizable: true,\n      filter: true,\n      enableRowGroup: true,\n      editable: false,\n      menuTabs: [\"filterMenuTab\"],\n    },\n    animateRows: true,\n    domLayout: \"autoHeight\",\n    popupParent: document.body,\n    onGridReady: (params) => {\n      gridApi = params.api;\n    },\n  };\n\n  const gridDiv = document.querySelector(\"#myGrid\");\n  gridDiv.innerHTML = \"\"; // Clear old grid instance\n\n  gridApi = agGrid.createGrid(gridDiv, gridOptions);\n}\n\n// =========================================================\n// 🔹 YOUR REACT APP\n// =========================================================\nimport React from \"https://esm.sh/react@18.2.0\";\nimport ReactDOM from \"https://esm.sh/react-dom@18.2.0\";\n\nfunction App() {\n  const data = appsmith.model.data || {};\n  const summary = data.dashboardSummary || [];\n\n  const formatCurrency = (amount) =>\n    Number(amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });\n\n  return (\n    <div className=\"app\">\n      <h2>Detailed Table</h2>\n      <div id=\"myGrid\" className=\"ag-theme-alpine\" style={{ width: \"100%\", marginTop: \"10px\" }}></div>\n    </div>\n  );\n}\n\n// =========================================================\n// 🔹 APPSSMITH LIFECYCLE\n// =========================================================\nappsmith.onReady(() => {\n  ReactDOM.render(<App />, document.getElementById(\"root\"));\n\n  // Now this works because renderGrid is defined above\n  renderGrid(appsmith.model);\n\n  appsmith.onModelChange((newModel) => {\n    renderGrid(newModel);\n  });\n});\n"
+  },
+  "version": 1,
+  "widgetId": "5ybsapco4e",
+  "widgetName": "Custom1"
+}
