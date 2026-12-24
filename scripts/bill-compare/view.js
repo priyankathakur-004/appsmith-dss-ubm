@@ -46,7 +46,7 @@ function FieldTable({ rows, onlyBad }) {
       <td className="code">${r.code}</td>
       <td>${r.label}</td>
       <td>${r.ubm === null ? html`<span className="empty">—</span>` : r.ubm ? show(r, r.ubm) : html`<span className="empty">empty</span>`}</td>
-      <td>${r.dss === null ? html`<span className="empty">—</span>` : r.dss ? show(r, r.dss) : html`<span className="empty">empty</span>`}</td>
+      <td>${r.dss === null ? html`<span className="empty">—</span>` : r.dss ? show(r, r.dss) : html`<span className="empty">empty</span>`}${r.note ? html`<span className="sub">${r.note}</span>` : ""}</td>
       <td><${Tag} s=${r.status} /></td>
     </tr>`)}</tbody>
   </table>`;

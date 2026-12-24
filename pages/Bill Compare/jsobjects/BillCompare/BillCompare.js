@@ -236,14 +236,24 @@ export default {
 		return parts.filter(Boolean).join(', ');
 	},
 
+	// Meter: a DSS placeholder meter matches if UBM carries any of its candidates.
+	_meterField(u, d) {
+		const um = u ? u.meter_serial : '';
+		if (!d || !d.autoMeter) return this._field('METERSERIAL', 'Meter', 'account', um, d ? d.MeterReference : '');
+		const cands = d.meterCands || [];
+		const hit = cands.find(c => this._status('account', this._val(um), c) !== 'diff');
+		if (hit) return Object.assign(this._field('METERSERIAL', 'Meter', 'account', um, hit), { note: 'DSS ' + d.autoMeter });
+		if (!cands.length) return Object.assign(this._field('METERSERIAL', 'Meter', 'account', um, d.autoMeter), { status: 'dss_auto' });
+		return this._field('METERSERIAL', 'Meter', 'account', um, cands.join(' / '));
+	},
+
 	_meterFields(u, d) {
 		const has = !!d;
 		const x = (v) => has ? v : '';
 		return [
 			this._field('COMMODITY', 'Utility', 'text', u && u.commodity, x(d && d.Commodity)),
 			this._field('ACCOUNTCODE', 'Service account', 'account', u && u.account_code, x(d && d.ServiceAccountNumber)),
-			Object.assign(this._field('METERSERIAL', 'Meter', 'account', u && u.meter_serial, x(d && d.MeterReference)),
-				has && d.autoMeter && !this._val(d.MeterReference) ? { dss: d.autoMeter, status: 'dss_auto' } : {}),
+			this._meterField(u, d),
 			this._field('BILLTYPE', 'Vendor type / bill class', 'text', u && u.bill_type, x(d && d.BillClass)),
 			this._field('STARTDATE', 'Service start', 'date', u && u.start_date, x(d && d.ServiceStart)),
 			this._field('ENDDATE', 'Service end', 'date', u && u.end_date, x(d && d.ServiceEnd)),
@@ -317,11 +327,14 @@ export default {
 		dssRows.forEach(row => {
 			const r = Object.assign({}, row);
 			// DSS fills a missing meter with a placeholder such as !AUTO!:SEWER
-			// then the meter set up for the account, then the SPID
+			// UBM then carries either the meter set up for the account or the utility
+			// named in the placeholder (seen both ways), so all candidates are kept
 			if (/^!AUTO!/i.test(this._val(r.MeterReference))) {
 				r.autoMeter = this._val(r.MeterReference);
 				const setup = this._val(r.SetupMeterReference);
-				r.MeterReference = !/^!AUTO!/i.test(setup) && setup ? setup : this._val(r.SPID);
+				const auto = /^!AUTO!/i.test(setup) ? setup : r.autoMeter;
+				r.meterCands = [/^!AUTO!/i.test(setup) ? '' : setup, auto.replace(/^!AUTO!:?/i, ''), this._val(r.SPID)].filter(Boolean);
+				r.MeterReference = r.meterCands[0] || '';
 			}
 			let m = dAt[r.IdBillLineItem];
 			if (!m) { m = dAt[r.IdBillLineItem] = { id: r.IdBillLineItem, row: r, lines: [] }; dMeters.push(m); }
