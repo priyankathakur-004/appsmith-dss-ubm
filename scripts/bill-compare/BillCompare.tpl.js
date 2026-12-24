@@ -173,7 +173,9 @@ export default {
 			const a = this._norm(u), b = this._norm(d);
 			if (a === b) return 'same';
 			const tail = (x, y) => x.length >= 6 && y.length >= 6 && x.slice(-6) === y.slice(-6);
-			return tail(a, b) ? 'close' : 'diff';
+			// DSS marks some accounts with a suffix, e.g. 52385-52063_SUPPLY
+			const base = x => this._norm(String(x).replace(/[_\s-]+[A-Za-z]+$/, ''));
+			return tail(a, b) || (base(u) && base(u) === base(d)) ? 'close' : 'diff';
 		}
 		return this._norm(u) === this._norm(d) ? 'same' : 'diff';
 	},
@@ -243,8 +245,9 @@ export default {
 		const cands = d.meterCands || [];
 		const hit = cands.find(c => this._status('account', this._val(um), c) !== 'diff');
 		if (hit) return Object.assign(this._field('METERSERIAL', 'Meter', 'account', um, hit), { note: 'DSS ' + d.autoMeter });
-		if (!cands.length) return Object.assign(this._field('METERSERIAL', 'Meter', 'account', um, d.autoMeter), { status: 'dss_auto' });
-		return this._field('METERSERIAL', 'Meter', 'account', um, cands.join(' / '));
+		// only the placeholder's utility name: DSS has no meter number to compare with
+		if (!(d.meterReal || []).length) return Object.assign(this._field('METERSERIAL', 'Meter', 'account', um, d.autoMeter), { status: 'dss_auto' });
+		return this._field('METERSERIAL', 'Meter', 'account', um, d.meterReal.join(' / '));
 	},
 
 	_meterFields(u, d) {
@@ -276,6 +279,20 @@ export default {
 		const al = this.aliases();
 		if (!ubmCodes[code] && al[code]) code = al[code];
 		return { code: ubmCodes[code] ? code : '', dsCode: hit[0], mapped: !!ubmCodes[code] };
+	},
+
+	// Factors that turn a DSS quantity into the UBM unit, when both are sizes of one unit
+	// (gallons or cubic feet). MGAL is used for both thousand and million gallons.
+	_unitFactors(dssUnit, ubmUnit) {
+		const fam = {
+			GAL: ['g', 1], '10GAL': ['g', 10], DGAL: ['g', 10], TENGAL: ['g', 10], HGAL: ['g', 100], CGAL: ['g', 100],
+			KGAL: ['g', 1000], MGAL: ['g', 1000], MMGAL: ['g', 1000000],
+			CF: ['c', 1], '10CF': ['c', 10], DCF: ['c', 10], CCF: ['c', 100], HCF: ['c', 100], MCF: ['c', 1000]
+		};
+		const a = fam[String(dssUnit).toUpperCase().replace(/\s/g, '')], b = fam[String(ubmUnit).toUpperCase().replace(/\s/g, '')];
+		if (!a || !b || a[0] !== b[0]) return [];
+		const f = a[1] / b[1];
+		return String(dssUnit).toUpperCase() === 'MGAL' ? [f, f * 1000] : [f];
 	},
 
 	_type(hasUse, hasChg) {
@@ -333,7 +350,9 @@ export default {
 				r.autoMeter = this._val(r.MeterReference);
 				const setup = this._val(r.SetupMeterReference);
 				const auto = /^!AUTO!/i.test(setup) ? setup : r.autoMeter;
-				r.meterCands = [/^!AUTO!/i.test(setup) ? '' : setup, auto.replace(/^!AUTO!:?/i, ''), this._val(r.SPID)].filter(Boolean);
+				// the SPID is often the account number: it may match, but is no meter to flag against
+				r.meterReal = [/^!AUTO!/i.test(setup) ? '' : setup].filter(Boolean);
+				r.meterCands = [r.meterReal[0], auto.replace(/^!AUTO!:?/i, ''), this._val(r.SPID)].filter(Boolean);
 				r.MeterReference = r.meterCands[0] || '';
 			}
 			let m = dAt[r.IdBillLineItem];
@@ -360,6 +379,8 @@ export default {
 			if (this._val(a.meter_serial) && this._norm(a.meter_serial) === this._norm(b.MeterReference)) s += 3;
 			if (this._val(a.start_date) === this._val(b.ServiceStart)) s += 1;
 			if (this._val(a.end_date) === this._val(b.ServiceEnd)) s += 1;
+			// supply and distribution meters on one account differ only here
+			if (this._val(a.bill_type) && this._norm(a.bill_type) === this._norm(b.BillClass)) s += 2;
 			return s;
 		};
 		const cand = [];
@@ -394,6 +415,8 @@ export default {
 		const billFields = this._billFields(u0, h).map(f => both ? f : Object.assign(f, { status: 'no_pair' }));
 		fieldDiffs += billFields.filter(f => this._bad(f.status)).length;
 		if (!both) groupDiffs = 0;
+		const noUbmLines = both && lineCountU === 0 && lineCountD > 0;
+		if (noUbmLines) groupDiffs = 0;
 		return {
 			billId: u0.bill_id || null,
 			customerId: u0.customer_id || null,
@@ -403,6 +426,7 @@ export default {
 			invoiceDate: this._val(u0.statement_date) || this._val(h && h.InvoiceDate),
 			hasUbm: ubmRows.length > 0,
 			hasDss: !!h,
+			noUbmLines: noUbmLines,
 			billFields: billFields,
 			meters: meters,
 			unpairedMeters: pairs.filter(p => !p.u || !p.d).length,
@@ -468,7 +492,20 @@ export default {
 				const ut = out.ubmTypes.join('/'), dt = out.dssTypes.join('/');
 				if (ut && dt && ut !== dt && !(out.ubmTypes.length === 1 && out.dssTypes.indexOf(ut) >= 0)) out.notes.push('Type: UBM ' + ut + ', DSS ' + dt);
 				const nu = s => this._norm(s);
-				if (out.ubmUnits.length && out.dssUnits.length && nu(out.ubmUnits.join()) !== nu(out.dssUnits.join())) out.issues.push('Unit differs');
+				if (out.ubmUnits.length && out.dssUnits.length && nu(out.ubmUnits.join()) !== nu(out.dssUnits.join())) {
+					// the same quantity in another size of unit (e.g. DSS MGal, UBM GAL) is a conversion, not an error
+					const conv = out.ubmUnits.length === 1 && out.dssUnits.length === 1 ? this._unitFactors(out.dssUnits[0], out.ubmUnits[0]) : [];
+					if (!conv.length) out.issues.push('Unit differs');
+					else {
+						const ok = out.ubmUsage === null || out.dssUsage === null ? conv[0] :
+							conv.find(f => Math.abs(out.dssUsage * f - out.ubmUsage) <= Math.max(0.01, 0.001 * Math.abs(out.ubmUsage)));
+						const ui = out.issues.indexOf('Usage differs');
+						if (ok) {
+							if (ui >= 0) out.issues.splice(ui, 1);
+							out.notes.push('DSS ' + out.dssUnits[0] + ' converted to UBM ' + out.ubmUnits[0] + (ok !== 1 ? ' (×' + ok + ')' : ''));
+						} else out.issues.push('Unit differs');
+					}
+				}
 				if (g.d.length > g.u.length && out.dssUsage !== null && !out.issues.length) out.notes.push(g.d.length + ' DSS rows add up to ' + g.u.length + ' UBM line' + (g.u.length === 1 ? '' : 's'));
 			}
 			// UBM line checks against the sheet

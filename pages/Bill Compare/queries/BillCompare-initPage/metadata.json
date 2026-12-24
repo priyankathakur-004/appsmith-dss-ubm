@@ -25,7 +25,7 @@
     "fullyQualifiedName": "BillCompare.initPage",
     "name": "initPage",
     "pageId": "Bill Compare",
-    "runBehaviour": "MANUAL",
-    "userSetOnLoad": false
+    "runBehaviour": "ON_PAGE_LOAD",
+    "userSetOnLoad": true
   }
 }

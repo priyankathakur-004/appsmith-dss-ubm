@@ -111,6 +111,7 @@ function Result({ res }) {
       <div className="kv"><span className="k">Lines</span><span className="v">UBM ${res.lineCountU} · DSS ${res.lineCountD}</span></div>
     </div>
     ${res.note && html`<div className="msg warn">${res.note}</div>`}
+    ${res.noUbmLines && html`<div className="msg warn">UBM has this bill's meters but no charge or usage lines, so every DSS line below shows as Only in DSS. The UBM line table may not be filled for this bill yet; these lines are not counted as differences.</div>`}
     <div className="chips">
       <span className=${"chip " + (res.fieldDiffs ? "warn" : "ok")}>${res.fieldDiffs} field${res.fieldDiffs === 1 ? "" : "s"} differ</span>
       <span className=${"chip " + (res.groupDiffs ? "warn" : "ok")}>${res.groupDiffs} line group${res.groupDiffs === 1 ? "" : "s"} to review</span>

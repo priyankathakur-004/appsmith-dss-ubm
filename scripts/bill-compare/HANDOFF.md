@@ -17,7 +17,7 @@ The mapping rulebook is the client's spreadsheet **"DSS Prompt Support (2).xlsx"
 - `pages/Bill Compare/`: the page.
   - **BillCompare** JSObject holds all the logic. The mapping is built into `mapping()`.
   - **CompareView** is a CUSTOM_WIDGET (React + htm from esm.sh).
-  - **PageInit** is a custom widget that calls `initPage()` on load.
+  - `initPage()` runs on page load (JS function set to `ON_PAGE_LOAD`), so a `?bill_id=` link opens on that bill. (An earlier PageInit custom widget did this but started about 15 s late; it was removed.)
   - Six queries (see below).
 - `application.json`: has the new page entry.
 - `scripts/bill-compare/`: the generator. `python3 gen.py <repo path> <xlsx path>` rewrites the whole page from `BillCompare.tpl.js` (with `__MAPPING__` filled from the xlsx), `view.js`, `view.css` and the `*.sql` files. Edit those sources and re-run the script; don't hand-edit the generated files. Regenerate when the spreadsheet changes.
@@ -87,8 +87,14 @@ Both are configured as Appsmith datasources. Credentials live only in Appsmith; 
 ## Next steps
 
 1. Commit the page and `scripts/bill-compare/` together on `ubm_ds_compare`, then push, once the user asks.
-2. ~~Live test~~: done 2026-12-24 on the deployed page (`navigator.appsmith.com/app/dss-ubm/bill-compare-…?branch=ubm_ds_compare`). Every query runs, both directions (UBM ID and DSS ID) find the other bill, and all 13 lines of 1108625 match. That test found these false alarms, now fixed: the FDG client compared against IdClient, CONTROLCODE (not on the UBM side), null DSS header values shown as "Not in DSS", Postgres record text in the addresses, and `!AUTO!` meters. A `!AUTO!` meter is matched against every DSS candidate: the meter setup reference (`CASALineItem.MeterReference`), the utility named in the placeholder, and the SPID. UBM was seen carrying the setup reference (1108625: 31964278) and the utility name (1109000: WATER, SEWER, FIREPROTECTION, STORMWATER). With no candidates it shows "DSS placeholder" (not counted).
+2. ~~Live test~~: done 2026-12-24 on the deployed page (`navigator.appsmith.com/app/dss-ubm/bill-compare-…?branch=ubm_ds_compare`). Every query runs, both directions (UBM ID and DSS ID) find the other bill, and all 13 lines of 1108625 match. That test found these false alarms, now fixed: the FDG client compared against IdClient, CONTROLCODE (not on the UBM side), null DSS header values shown as "Not in DSS", Postgres record text in the addresses, and `!AUTO!` meters. A `!AUTO!` meter is matched against every DSS candidate: the meter setup reference (`CASALineItem.MeterReference`), the utility named in the placeholder, and the SPID. UBM was seen carrying the setup reference (1108625: 31964278) and the utility name (1109000: WATER, SEWER, FIREPROTECTION, STORMWATER). If DSS has no real meter number (no setup reference, no SPID) and UBM's meter isn't the placeholder's utility name, it shows "DSS placeholder" (not counted): seen on 1108625 (UBM 31964278) and 1108700 (UBM ACD0503), where UBM's meter number comes from somewhere the page doesn't read.
    - Also tested 2026-12-24: 1108700 (FPL electric) flags a real difference: DSS previous balance $28.15 and total $71.09, UBM $0.00 and $42.94.
+   - Wider pass 2026-12-24 (1100000, 1105000, 1107500, 6887310 by DSS ID, bad input, unknown ID) found and fixed:
+     - The SPID is often the account number, so it is only a match candidate for a placeholder meter, never a reason to flag one.
+     - `ubm_bill` took 30–40 s on 1100000 (scalar lookups repeated per line). Bill-level lookups are now one CTE each. Not yet re-timed.
+     - 1105000: UBM has the meters but no rows in `analytics_billing_line_items`. The page says so and doesn't count the Only-in-DSS groups.
+     - 1105000: supply and distribution meters on one account were crossed; pairing now also scores the bill type. DSS marks the supply account `…_SUPPLY`; an account that differs only by such a suffix is a close match.
+     - 1107500: DSS MGal vs UBM GAL (MGAL is N/A in UBM for water/sewer). Gallon and cubic-foot units are converted before comparing (MGAL tried as ×1000 and ×1,000,000).
    - Still flagged: the service postcode is empty in DSS (`CASALineItem.ServiceAddressZipCode`) on all three meters while UBM has 32504. Possibly a real gap, possibly the wrong DSS column.
 3. Fill the DSS side for rate plan and the addresses, and confirm the billing-account column in ClientAccount.
 4. ~~Usage reads / description~~: settled on bill 1108625 (see UBM_Database above).
