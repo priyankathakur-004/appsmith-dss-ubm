@@ -180,7 +180,7 @@ export default {
 			m.groups.forEach(g => {
 				const d = (g.code || '(no code)') + ' [' + (g.ubmDescs.join('/') || '-') + ' vs ' + (g.dssDescs.join('/') || '-') + '] use ' +
 					g.ubmUsage + '/' + g.dssUsage + ' ' + (g.ubmUnits.join('/') || '-') + '/' + (g.dssUnits.join('/') || '-') + ' chg ' + g.ubmCharge + '/' + g.dssCharge;
-				if (g.issues.length) groups.push(t + ' / ' + d + ': ' + g.issues.join('; '));
+				if (g.issues.length && !res.noUbmLines) groups.push(t + ' / ' + d + ': ' + g.issues.join('; '));
 				if (g.notes.length) notes.push(t + ' / ' + d + ': ' + g.notes.join('; '));
 			});
 		});
@@ -234,6 +234,21 @@ export default {
 			const a = Number(u), b = Number(d);
 			if (!isNaN(a) && !isNaN(b)) return Math.abs(a - b) <= (kind === 'money' ? 0.01 : 0.0001 * Math.max(1, Math.abs(b))) ? 'same' : 'diff';
 		}
+		// one system may add the town or unit after the street: 3809 LEVEE CIR E and 3809 LEVEE CIR E HLTS
+		if (kind === 'address') {
+			const a = this._norm(u), b = this._norm(d);
+			return a === b ? 'same' : a.indexOf(b) === 0 || b.indexOf(a) === 0 ? 'close' : 'diff';
+		}
+		if (kind === 'name') {
+			if (this._norm(u) === this._norm(d)) return 'same';
+			// Columbia Gas of Ohio-4629 (E-S)+1 and Columbia Gas of Ohio-4629: same first word,
+			// and no number on one side that the other lacks (Evergy-219915 and Evergy-219089 differ)
+			const w = x => String(x).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+			const num = x => w(x).filter(t => /^\d{3,}$/.test(t));
+			const nu = num(u), nd = num(d);
+			const clash = nu.length && nd.length && !nu.some(t => nd.indexOf(t) >= 0);
+			return !clash && w(u)[0] === w(d)[0] ? 'close' : 'diff';
+		}
 		if (kind === 'bool') {
 			const t = x => ['1', 'true', 't', 'yes', 'y'].indexOf(String(x).toLowerCase()) >= 0;
 			return t(u) === t(d) ? 'same' : 'diff';
@@ -248,14 +263,16 @@ export default {
 		return this._norm(u) === this._norm(d) ? 'same' : 'diff';
 	},
 
-	// An account without a DSS suffix such as _SUPPLY or _SUPPLY ONLY.
+	// An account without a DSS suffix such as _SUPPLY, _SUPPLY ONLY or " - DISTRIBUTION".
 	_acctBase(x) {
-		return this._norm(String(x || '').replace(/[_-][A-Za-z][A-Za-z ]*$/, ''));
+		return this._norm(String(x || '').replace(/\s*[_-]\s*[A-Za-z][A-Za-z ]*$/, ''));
 	},
 
 	_field(code, label, kind, u, d) {
-		const ubm = u === null ? null : this._val(u);
-		const dss = d === null ? null : this._val(d);
+		// amounts kept as floating point in UBM (1580.0078192947478) are shown to the cent
+		const cents = v => kind === 'money' && v !== '' && this._num(v) && /\.\d{3,}/.test(v) ? String(Math.round(Number(v) * 100) / 100) : v;
+		const ubm = u === null ? null : cents(this._val(u));
+		const dss = d === null ? null : cents(this._val(d));
 		return { code: code, label: label, kind: kind, ubm: ubm, dss: dss, status: this._status(kind, ubm, dss) };
 	},
 
@@ -282,11 +299,11 @@ export default {
 		const sum = h ? ['CurrentCharges1', 'CurrentCharges2', 'CurrentCharges3']
 			.map(k => h[k]).filter(x => x !== null && x !== undefined && x !== '').reduce((s, x) => s + Number(x), 0) : 0;
 		const hasCur = h && ['CurrentCharges1', 'CurrentCharges2', 'CurrentCharges3'].some(k => h[k] !== null && h[k] !== undefined && h[k] !== '');
-		return [
+		return this._balanceNotes([
 			this._field('*Bill Reference', 'FDG ref / DSS bill ID', 'text', u.fdg_ref, d(h && h.IdBill)),
 			this._field('*ClientID', 'FDG client', 'text', u.fdg_client, d(this._clientCode(c, u.fdg_client))),
 			this._field('*ORIGINAL FILE NAME', 'Original file name', 'text', u.fdg_file, d(this._pick(b, ['OriginalFileName', 'CurrentFileName']) || (h && h.CurrentFilename))),
-			this._field('REMITNAME', 'Vendor', 'text', u.vendor_name, d(this._pick(v, ['VendorName', 'Name', 'Vendor', 'Description']))),
+			this._field('REMITNAME', 'Vendor', 'name', u.vendor_name, d(this._pick(v, ['VendorName', 'Name', 'Vendor', 'Description']))),
 			this._field('VENDORCODE', 'Vendor code', 'text', u.vendor_code, d(h && h.VendorCode)),
 			this._field('CLIENTACCOUNT', 'Billing account', 'account', u.client_account, d(this._pick(a, ['AccountNumber', 'ClientAccountNumber', 'AccountNumberRaw', 'Number', 'AccountCode']))),
 			this._field('INVOICENUMBER', 'Invoice number', 'text', u.invoice_number, d(h && h.InvoiceNumber)),
@@ -298,7 +315,21 @@ export default {
 			this._field('CONTROLCODE', 'Control code', 'text', null, d(h && h.ControlCode)),
 			this._field('REMITADDRESS', 'Remittance address', 'text', this._addr(u.remittance_address), null),
 			this._field('BILLTOADDRESS', 'Bill-to address', 'text', this._addr(u.bill_to_address), null)
-		];
+		]);
+	},
+
+	// Says why the totals differ when the previous balance explains it; they stay flagged.
+	_balanceNotes(fs) {
+		const f = c => fs.find(x => x.code === c), n = x => this._num(x) ? Number(x) : 0;
+		const prev = f('PRIORBALANCE'), tot = f('TOTALPAYAMOUNT'), cur = f('INFO_COST');
+		const dPrev = n(prev.dss) - n(prev.ubm);
+		if (prev.status === 'diff' && Math.abs(dPrev) > 0.01) {
+			if (tot.status === 'diff' && Math.abs(n(tot.dss) - n(tot.ubm) - dPrev) <= 0.01)
+				tot.note = 'Differs only by the previous balance';
+			if (cur.status === 'diff' && Math.abs(n(cur.dss) + n(prev.dss) - n(cur.ubm) - n(prev.ubm)) <= 0.01)
+				cur.note = 'UBM current charges include the previous balance DSS shows apart';
+		}
+		return fs;
 	},
 
 	// The DSS client row's value that matches the UBM FDG client, or its likeliest code column.
@@ -351,7 +382,7 @@ export default {
 			this._field('ENDDATE', 'Service end', 'date', u && u.end_date, x(d && d.ServiceEnd)),
 			this._field('DAYSOFSERVICE', 'Days of service', 'number', u && u.days_of_service, x(d && d.DaysOfService)),
 			this._field('ESTIMATED', 'Estimated', 'bool', u && u.estimated, x(d && d.Estimated)),
-			this._field('SERVICEADDRESS', 'Service address', 'text', u && u.service_address, x(d && d.ServiceAddress)),
+			this._field('SERVICEADDRESS', 'Service address', 'address', u && u.service_address, x(d && d.ServiceAddress)),
 			this._field('SERVICEADDRESSZIP', 'Service postcode', 'text', u && u.service_zip, x(d && d.ServiceAddressZipCode)),
 			this._field('RATECODE', 'Rate plan', 'text', u && u.rate_code, null)
 		];
@@ -439,16 +470,16 @@ export default {
 		const dMeters = [], dAt = {};
 		dssRows.forEach(row => {
 			const r = Object.assign({}, row);
-			// DSS fills a missing meter with a placeholder such as !AUTO!:SEWER
+			// DSS fills a missing meter with a placeholder such as !AUTO!:SEWER (seen without the first !)
 			// UBM then carries either the meter set up for the account or the utility
 			// named in the placeholder (seen both ways), so all candidates are kept
-			if (/^!AUTO!/i.test(this._val(r.MeterReference))) {
+			if (/^!?AUTO!/i.test(this._val(r.MeterReference))) {
 				r.autoMeter = this._val(r.MeterReference);
 				const setup = this._val(r.SetupMeterReference);
-				const auto = /^!AUTO!/i.test(setup) ? setup : r.autoMeter;
+				const auto = /^!?AUTO!/i.test(setup) ? setup : r.autoMeter;
 				// the SPID is often the account number: it may match, but is no meter to flag against
-				r.meterReal = [/^!AUTO!/i.test(setup) ? '' : setup].filter(Boolean);
-				r.meterCands = [r.meterReal[0], auto.replace(/^!AUTO!:?/i, ''), this._val(r.SPID)].filter(Boolean);
+				r.meterReal = [/^!?AUTO!/i.test(setup) ? '' : setup].filter(Boolean);
+				r.meterCands = [r.meterReal[0], auto.replace(/^!?AUTO!:?/i, ''), this._val(r.SPID)].filter(Boolean);
 				r.MeterReference = r.meterCands[0] || '';
 			}
 			let m = dAt[r.IdBillLineItem];
@@ -472,7 +503,17 @@ export default {
 			if (this._norm(a.commodity) !== this._norm(b.Commodity)) return 0;
 			let s = 10;
 			if (this._status('account', this._val(a.account_code), this._val(b.ServiceAccountNumber)) !== 'diff') s += 4;
-			if (this._val(a.meter_serial) && this._norm(a.meter_serial) === this._norm(b.MeterReference)) s += 3;
+			const um = this._norm(a.meter_serial);
+			if (um && (b.meterCands || [b.MeterReference]).some(x => this._norm(x) === um)) s += 3;
+			// with no meter number to go on (DSS placeholders), the service address and the
+			// amounts tell the meters of one account apart
+			const st = x => this._val(x).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, 2).join(' ');
+			if (st(a.service_address) && st(a.service_address) === st(b.ServiceAddress)) s += 3;
+			const tot = (m, k) => m.lines.reduce((t, l) => t + (l[k] || 0), 0);
+			const cu = tot(u, 'charge'), cd = tot(d, 'charge');
+			if (cu && Math.abs(cu - cd) <= 0.01) s += 3;
+			const qu = tot(u, 'usage'), qd = tot(d, 'usage');
+			if (qu && Math.abs(qu - qd) <= 0.0001 * Math.abs(qu)) s += 2;
 			if (this._val(a.start_date) === this._val(b.ServiceStart)) s += 1;
 			if (this._val(a.end_date) === this._val(b.ServiceEnd)) s += 1;
 			// supply and distribution meters on one account differ only here
@@ -495,8 +536,11 @@ export default {
 			if (p.u && p.d) return;
 			const isD = !p.u, row = (p.u || p.d).row;
 			const com = this._norm(isD ? row.Commodity : row.commodity), acc = this._acctBase(isD ? row.ServiceAccountNumber : row.account_code);
-			const hosts = pairs.filter(q => q.u && q.d && this._norm(q.u.row.commodity) === com &&
+			let hosts = pairs.filter(q => q.u && q.d && this._norm(q.u.row.commodity) === com &&
 				(this._acctBase(q.u.row.account_code) === acc || this._acctBase(q.d.row.ServiceAccountNumber) === acc));
+			// supply and distribution meters share the account: keep to the same bill type
+			const bt = this._norm(isD ? row.BillClass : row.bill_type);
+			if (hosts.length > 1 && bt) hosts = hosts.filter(q => this._norm(isD ? q.u.row.bill_type : q.d.row.BillClass) === bt);
 			if (hosts.length !== 1) return;
 			p.host = hosts[0];
 			(hosts[0].merged = hosts[0].merged || []).push(p);
@@ -605,7 +649,17 @@ export default {
 				const z = x => x === null ? 0 : x;
 				if (Math.abs(z(out.ubmCharge) - z(out.dssCharge)) > 0.01) out.issues.push('Charge differs');
 				if (out.ubmUsage !== null && out.dssUsage !== null) {
-					if (Math.abs(out.ubmUsage - out.dssUsage) > Math.max(0.01, 0.001 * Math.abs(out.dssUsage))) out.issues.push('Usage differs');
+					const near = (a, b) => Math.abs(a - b) <= Math.max(0.01, 0.001 * Math.abs(b));
+					if (!near(out.ubmUsage, out.dssUsage)) {
+						// one side may repeat the usage on rows of another type, e.g. DSS 570.4 therms on
+						// its usage row and again on its charge row: count it once
+						const byType = ls => Array.from(new Set(ls.map(l => l.type))).map(t => [t, total(ls.filter(l => l.type === t), 'usage')]).filter(x => x[1] !== null);
+						const uo = [['', out.ubmUsage]].concat(byType(g.u)), dO = [['', out.dssUsage]].concat(byType(g.d));
+						let hit = null;
+						uo.forEach(a => dO.forEach(b => { if (!hit && near(a[1], b[1])) hit = [a, b]; }));
+						if (hit) out.notes.push((hit[1][0] ? 'DSS' : 'UBM') + ' repeats the usage on rows of another type; counted once, from its ' + (hit[1][0] || hit[0][0]) + ' rows');
+						else out.issues.push('Usage differs');
+					}
 				} else if (z(out.ubmUsage) !== z(out.dssUsage)) out.issues.push('Usage on one side only');
 				const ut = out.ubmTypes.join('/'), dt = out.dssTypes.join('/');
 				if (ut && dt && ut !== dt && !(out.ubmTypes.length === 1 && out.dssTypes.indexOf(ut) >= 0)) out.notes.push('Type: UBM ' + ut + ', DSS ' + dt);
@@ -646,7 +700,11 @@ export default {
 		// a charge in DSS under one code and in UBM under another: same amount, different code
 		const onlyU = groups.filter(g => g.ubmCount && !g.dssCount), onlyD = groups.filter(g => g.dssCount && !g.ubmCount);
 		onlyD.forEach(d => {
-			const twin = onlyU.find(u => !u.twin && d.dssCharge !== null && u.ubmCharge !== null && Math.abs(d.dssCharge - u.ubmCharge) <= 0.01);
+			const sameChg = u => d.dssCharge !== null && u.ubmCharge !== null && Math.abs(d.dssCharge - u.ubmCharge) <= 0.01;
+			// a usage-only line, e.g. on-peak demand, coded as plain demand on one side
+			const sameUse = u => d.dssCharge === null && u.ubmCharge === null && d.dssUsage !== null && u.ubmUsage !== null && d.dssUsage !== 0 &&
+				Math.abs(d.dssUsage - u.ubmUsage) <= Math.max(0.0001, 0.001 * Math.abs(d.dssUsage));
+			const twin = onlyU.find(u => !u.twin && sameChg(u)) || onlyU.find(u => !u.twin && sameUse(u));
 			if (twin) {
 				twin.twin = true;
 				d.issues = ['Coded differently: DSS ' + (d.code || d.dsCodes.join('/') || 'unmapped') + ', UBM ' + (twin.code || 'no code')];

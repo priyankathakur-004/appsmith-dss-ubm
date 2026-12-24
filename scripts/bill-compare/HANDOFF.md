@@ -106,3 +106,11 @@ Both are configured as Appsmith datasources. Credentials live only in Appsmith; 
 ## Batch test mode
 
 Open the page with `&batch=1` added to the URL. It shows a batch screen in place of the search: enter bill IDs or ranges (`1100000-1110000/100` = every 100th), up to 300, then press Run. The widget sends one bill at a time to `BillCompare.batchOne(id)`, which runs the same lookup and comparison as the normal page and appends a flat row to the `bcBatch` store. That keeps each JS call well under the 60 s limit. The table lists every difference and note per bill; "Download CSV" exports them through `BillCompare.batchCsv()`. Test a change against a whole range this way before pushing it, not one bill at a time.
+
+### First batch run (101 bills, 1100000-1110000 every 100th)
+
+No errors, 2.6 s a bill. Fixed from it: account suffixes written " - SUPPLY" / " - DISTRIBUTION"; placeholders written "AUTO!:X" without the first "!"; UBM amounts stored as long floats (now shown to the cent); vendor names that are one vendor written two ways (now "close", unless their remit numbers differ); meter pairing on bills where every DSS meter is a placeholder (1108600: now also by service address, bill type and amount totals); a DSS meter split in two whose leftover could not be merged because supply and distribution share the account (1101900: merge now keeps to the same bill type); usage DSS repeats on its usage row and its charge row (counted once, with a note); usage-only lines under two codes (now "coded differently"); notes on totals that differ only by the previous balance.
+
+Left flagged as real: UBM missing the previous balance (17 of 101 bills), different remit numbers, DSS invoice number or service postcode empty (cli.ServiceAddressZipCode is the only DSS postcode column), late fees and processing fees only in UBM, demand lines DSS keeps in kWh.
+
+To read a whole run as text from the browser: the page's Redux store holds it at `entities.app.store.bcBatch`, and the last bill's raw query data at `entities.actions[].data.body`.
