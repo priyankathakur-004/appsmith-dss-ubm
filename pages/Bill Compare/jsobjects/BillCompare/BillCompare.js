@@ -448,6 +448,7 @@ export default {
 				dssItem: p.d ? p.d.id : null,
 				fields: fields,
 				groups: groups,
+				linesElsewhere: !!p.host,
 				note: mNote
 			};
 		});

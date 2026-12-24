@@ -128,7 +128,8 @@ function Result({ res }) {
       ${m.note && html`<div className="msg warn">${m.note}</div>`}
       <${FieldTable} rows=${m.fields} onlyBad=${onlyBad} />
       <div style=${{ height: "10px" }}></div>
-      <${GroupTable} groups=${m.groups} onlyBad=${onlyBad} />
+      ${m.linesElsewhere ? html`<div className="msg small">This meter's lines are compared under the meter they were combined with (see the note above).</div>`
+        : html`<${GroupTable} groups=${m.groups} onlyBad=${onlyBad} />`}
     </div>`)}
   </div>`;
 }
