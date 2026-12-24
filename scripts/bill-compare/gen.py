@@ -75,11 +75,11 @@ write("jsobjects/BillCompare/metadata.json", {
     "unpublishedCollection": {"name": "BillCompare", "pageId": PAGE, "pluginId": "js-plugin",
                               "pluginType": "JS", "variables": []}
 })
-FUNCS = ["mapping", "aliases", "infoCodes", "initPage", "_runner", "_friendly", "_runners", "lookup", "choose", "_day", "_open", "_clientCode", "_addr", "_meterField", "_unitFactors", "_acctBase", "_currentCharges", "_balanceNotes", "_unit", "_load", "batchReset", "batchOne", "_batchRow", "batchCsv",
+FUNCS = ["mapping", "aliases", "infoCodes", "initPage", "_runner", "_friendly", "_runners", "lookup", "choose", "_day", "_open", "_clientCode", "_addr", "_meterField", "_unitFactors", "_acctBase", "_currentCharges", "_balanceNotes", "_serviceAccount", "_unit", "_load", "batchReset", "batchOne", "_batchRow", "batchCsv",
          "_val", "_json", "_pick", "_norm", "_status", "_field", "_billFields", "_meterFields", "_dsCode", "_type",
          "_num", "_compare", "_bad", "_groups"]
 ASYNC = {"lookup", "choose", "_open", "_load", "batchOne", "batchReset"}
-ARGS = {"_runner": ["query"], "_clientCode": ["c", "ubmValue"], "_addr": ["s"], "_meterField": ["u", "d"], "_unitFactors": ["dssUnit", "ubmUnit"], "_acctBase": ["x"], "_currentCharges": ["u", "h", "cur"], "_balanceNotes": ["fs"], "_unit": ["x"], "_load": ["R", "opt"], "batchOne": ["id"], "_batchRow": ["id", "res", "ms", "err"], "_friendly": ["e"], "lookup": ["q"], "choose": ["opt"], "_day": ["iso", "add"],
+ARGS = {"_runner": ["query"], "_clientCode": ["c", "ubmValue"], "_addr": ["s"], "_meterField": ["u", "d"], "_unitFactors": ["dssUnit", "ubmUnit"], "_acctBase": ["x"], "_currentCharges": ["u", "h", "cur"], "_balanceNotes": ["fs"], "_serviceAccount": ["u", "d", "x"], "_unit": ["x"], "_load": ["R", "opt"], "batchOne": ["id"], "_batchRow": ["id", "res", "ms", "err"], "_friendly": ["e"], "lookup": ["q"], "choose": ["opt"], "_day": ["iso", "add"],
         "_open": ["R", "opt", "q"], "_val": ["x"], "_json": ["s"], "_pick": ["obj", "keys"], "_norm": ["s"],
         "_status": ["kind", "u", "d"], "_field": ["code", "label", "kind", "u", "d"], "_billFields": ["u", "h"],
         "_meterFields": ["u", "d"], "_dsCode": ["desc", "M", "ubmCodes"], "_type": ["hasUse", "hasChg"], "_num": ["x"],

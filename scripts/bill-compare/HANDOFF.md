@@ -114,3 +114,9 @@ No errors, 2.6 s a bill. Fixed from it: account suffixes written " - SUPPLY" / "
 Left flagged as real: UBM missing the previous balance (17 of 101 bills), different remit numbers, DSS invoice number or service postcode empty (cli.ServiceAddressZipCode is the only DSS postcode column), late fees and processing fees only in UBM, demand lines DSS keeps in kWh.
 
 To read a whole run as text from the browser: the page's Redux store holds it at `entities.app.store.bcBatch`, and the last bill's raw query data at `entities.actions[].data.body`.
+
+### Second batch run (same 101 bills, then 100 new ones: 1100050-1109950 every 100th)
+
+Same 101 bills after the first fixes: 37 clean became 52, no errors. New 100: 51 clean, no errors. Fixed from it: DSS keeps a meter's own ID (Texas ESI ID) as its service account, which UBM keeps as `service_location` (1108600); DSS service accounts set up as "ITEM 1" (1104050); units in another order ("KWH/KW" and "kW/kWh"); the same usage on two DSS rows of one type (Wastewater 13 and Sewer 13, 1106050); lines on one side with nothing on them; the batch list printing lines of a bill with no DSS side (1107750).
+
+Use Chrome "Browser 1" (this Mac) for live tests; "Browser 2" kept dropping its tabs.

@@ -180,7 +180,7 @@ export default {
 			m.groups.forEach(g => {
 				const d = (g.code || '(no code)') + ' [' + (g.ubmDescs.join('/') || '-') + ' vs ' + (g.dssDescs.join('/') || '-') + '] use ' +
 					g.ubmUsage + '/' + g.dssUsage + ' ' + (g.ubmUnits.join('/') || '-') + '/' + (g.dssUnits.join('/') || '-') + ' chg ' + g.ubmCharge + '/' + g.dssCharge;
-				if (g.issues.length && !res.noUbmLines) groups.push(t + ' / ' + d + ': ' + g.issues.join('; '));
+				if (g.issues.length && !res.noUbmLines && res.hasUbm && res.hasDss) groups.push(t + ' / ' + d + ': ' + g.issues.join('; '));
 				if (g.notes.length) notes.push(t + ' / ' + d + ': ' + g.notes.join('; '));
 			});
 		});
@@ -370,12 +370,24 @@ export default {
 		return this._field('METERSERIAL', 'Meter', 'account', um, d.meterReal.join(' / '));
 	},
 
+	// DSS may keep the meter's own ID (e.g. a Texas ESI ID) as its service account,
+	// which UBM keeps as the service location
+	_serviceAccount(u, d, x) {
+		const f = this._field('ACCOUNTCODE', 'Service account', 'account', u && u.account_code, x(d && d.ServiceAccountNumber));
+		const loc = u ? this._norm(u.service_location) : '';
+		if (f.status === 'diff' && loc && d && this._acctBase(d.ServiceAccountNumber) === loc)
+			return Object.assign(f, { status: 'close', note: 'DSS service account is UBM service location ' + u.service_location });
+		if (f.status === 'diff' && /^item\s*\d+$/i.test(this._val(d && d.ServiceAccountNumber)))
+			return Object.assign(f, { status: 'close', note: 'DSS names this service ' + this._val(d.ServiceAccountNumber) + ' instead of an account number' });
+		return f;
+	},
+
 	_meterFields(u, d) {
 		const has = !!d;
 		const x = (v) => has ? v : '';
 		return [
 			this._field('COMMODITY', 'Utility', 'text', u && u.commodity, x(d && d.Commodity)),
-			this._field('ACCOUNTCODE', 'Service account', 'account', u && u.account_code, x(d && d.ServiceAccountNumber)),
+			this._serviceAccount(u, d, x),
 			this._meterField(u, d),
 			this._field('BILLTYPE', 'Vendor type / bill class', 'text', u && u.bill_type, x(d && d.BillClass)),
 			this._field('STARTDATE', 'Service start', 'date', u && u.start_date, x(d && d.ServiceStart)),
@@ -502,7 +514,8 @@ export default {
 			const a = u.row, b = d.row;
 			if (this._norm(a.commodity) !== this._norm(b.Commodity)) return 0;
 			let s = 10;
-			if (this._status('account', this._val(a.account_code), this._val(b.ServiceAccountNumber)) !== 'diff') s += 4;
+			if (this._status('account', this._val(a.account_code), this._val(b.ServiceAccountNumber)) !== 'diff' ||
+				(this._val(a.service_location) && this._norm(a.service_location) === this._acctBase(b.ServiceAccountNumber))) s += 4;
 			const um = this._norm(a.meter_serial);
 			if (um && (b.meterCands || [b.MeterReference]).some(x => this._norm(x) === um)) s += 3;
 			// with no meter number to go on (DSS placeholders), the service address and the
@@ -640,9 +653,10 @@ export default {
 				fdg: code && byCode[code] ? byCode[code][0][4] : '',
 				issues: [], notes: []
 			};
-			if (!g.d.length && g.u.length) out.issues.push('Only in UBM');
+			const empty = (ls) => ls.every(l => !l.usage && !l.charge);
+			if (!g.d.length && g.u.length) { if (empty(g.u)) out.notes.push('Only in UBM, with nothing on it'); else out.issues.push('Only in UBM'); }
 			if (key.indexOf('?i:') === 0) out.notes.push('DSS ' + g.d[0].info + ': UBM keeps no line for it');
-			else if (!g.u.length && g.d.length) out.issues.push(code ? 'Only in DSS' : 'DSS item not in the DSS mapping sheet');
+			else if (!g.u.length && g.d.length) { if (code && empty(g.d)) out.notes.push('Only in DSS, with nothing on it'); else out.issues.push(code ? 'Only in DSS' : 'DSS item not in the DSS mapping sheet'); }
 			if (g.u.length && !code) out.issues.push('UBM line has no code');
 			if (g.u.length && g.d.length) {
 				// a missing value and 0 are the same amount
@@ -654,16 +668,19 @@ export default {
 						// one side may repeat the usage on rows of another type, e.g. DSS 570.4 therms on
 						// its usage row and again on its charge row: count it once
 						const byType = ls => Array.from(new Set(ls.map(l => l.type))).map(t => [t, total(ls.filter(l => l.type === t), 'usage')]).filter(x => x[1] !== null);
-						const uo = [['', out.ubmUsage]].concat(byType(g.u)), dO = [['', out.dssUsage]].concat(byType(g.d));
+						// or the same value on several rows of one type, e.g. Wastewater 13 and Sewer 13
+						const once = ls => { const v = Array.from(new Set(ls.filter(l => l.usage !== null).map(l => l.usage))); return v.length === 1 && ls.filter(l => l.usage !== null).length > 1 ? [['each', v[0]]] : []; };
+						const uo = [['', out.ubmUsage]].concat(byType(g.u), once(g.u)), dO = [['', out.dssUsage]].concat(byType(g.d), once(g.d));
 						let hit = null;
 						uo.forEach(a => dO.forEach(b => { if (!hit && near(a[1], b[1])) hit = [a, b]; }));
-						if (hit) out.notes.push((hit[1][0] ? 'DSS' : 'UBM') + ' repeats the usage on rows of another type; counted once, from its ' + (hit[1][0] || hit[0][0]) + ' rows');
+						const side = hit && hit[1][0] ? 'DSS' : 'UBM', how = hit ? hit[1][0] || hit[0][0] : '';
+						if (hit) out.notes.push(side + (how === 'each' ? ' gives the same usage on each of its rows; counted once' : ' repeats the usage on rows of another type; counted once, from its ' + how + ' rows'));
 						else out.issues.push('Usage differs');
 					}
 				} else if (z(out.ubmUsage) !== z(out.dssUsage)) out.issues.push('Usage on one side only');
 				const ut = out.ubmTypes.join('/'), dt = out.dssTypes.join('/');
 				if (ut && dt && ut !== dt && !(out.ubmTypes.length === 1 && out.dssTypes.indexOf(ut) >= 0)) out.notes.push('Type: UBM ' + ut + ', DSS ' + dt);
-				const nu = list => list.map(x => this._unit(x)).join();
+				const nu = list => Array.from(new Set(list.map(x => this._unit(x)))).sort().join();
 				if (out.ubmUnits.length && out.dssUnits.length && nu(out.ubmUnits) !== nu(out.dssUnits)) {
 					// the same quantity in another size of unit (e.g. DSS MGal, UBM GAL) is a conversion, not an error
 					const conv = out.ubmUnits.length === 1 && out.dssUnits.length === 1 ? this._unitFactors(out.dssUnits[0], out.ubmUnits[0]) : [];
@@ -678,7 +695,7 @@ export default {
 						} else out.issues.push('Unit differs');
 					}
 				}
-				if (g.d.length > g.u.length && out.dssUsage !== null && !out.issues.length) out.notes.push(g.d.length + ' DSS rows add up to ' + g.u.length + ' UBM line' + (g.u.length === 1 ? '' : 's'));
+				if (g.d.length > g.u.length && out.dssUsage !== null && !out.issues.length && !out.notes.some(n => /counted once/.test(n))) out.notes.push(g.d.length + ' DSS rows add up to ' + g.u.length + ' UBM line' + (g.u.length === 1 ? '' : 's'));
 			}
 			// UBM line checks against the sheet
 			if (g.u.length && code) {
