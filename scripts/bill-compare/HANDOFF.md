@@ -1,0 +1,92 @@
+# Bill Compare: handoff for Claude in appsmith-dss-ubm
+
+You are picking up a page called **Bill Compare** in this Appsmith app (git export, repo `priyankathakur-004/appsmith-dss-ubm`, branch `ubm_ds_compare`). It is written but **not committed, not pushed and never run in Appsmith**. Commit and push only when the user asks. Always `git pull --rebase` before pushing, because the user also edits in the Appsmith editor.
+
+## What it is for
+
+The client asked for a lookup where you type a bill ID and see where the UBM bill and the DSS (FDG) bill don't line up, for example where the expected mapping wasn't kept. The DSS → UBM output service is mostly one-to-one, so mismatches point to mapping or capture errors. The client wanted it built in Appsmith first, to get the UI and flow right.
+
+The mapping rulebook is the client's spreadsheet **"DSS Prompt Support (2).xlsx"** (in ~/Downloads). Its tabs:
+- **Items:** UBM items (description, code, type U/C/UC, category, FDG description).
+- **Line Item Descriptions:** DSS item description → DS code, with help text, validation, designation and service type.
+- **UOM by commodity:** DSS commodity + unit pairs, with a "UBM?" column.
+- **UBM UOM Supported:** the pairs UBM supports. These are consumption units only; ELECTRIC + KW is N/A.
+
+## Files
+
+- `pages/Bill Compare/`: the page.
+  - **BillCompare** JSObject holds all the logic. The mapping is built into `mapping()`.
+  - **CompareView** is a CUSTOM_WIDGET (React + htm from esm.sh).
+  - **PageInit** is a custom widget that calls `initPage()` on load.
+  - Six queries (see below).
+- `application.json`: has the new page entry.
+- `scripts/bill-compare/`: the generator. `python3 gen.py <repo path> <xlsx path>` rewrites the whole page from `BillCompare.tpl.js` (with `__MAPPING__` filled from the xlsx), `view.js`, `view.css` and the `*.sql` files. Edit those sources and re-run the script; don't hand-edit the generated files. Regenerate when the spreadsheet changes.
+
+## How it works
+
+1. **Lookup:** the user types a number. It is tried as a UBM bill ID (`ubm_find_by_id`) and as a DSS `dbo.Bill.IdBill` (`dss_find_bill`). If it is both, the user picks one.
+   - UBM side: the FDG ref → DSS bill.
+   - DSS side: `ubm_find_by_ref` searches the UBM payload for that ref, limited to ±7 days of the DSS invoice date.
+2. **Load:** `ubm_bill` (UBM: one row per line item, with the bill and meter fields repeated on each row), `dss_bill` (header) and `dss_bill_lines` (meters + lines).
+3. **Bill fields:** compared field by field: dates exact, money within 0.01, text normalised, accounts by normalised value or the last 6 characters.
+4. **Meters:** paired by utility first, then account, meter and dates. DSS `!AUTO!:<UTILITY>` meter references count as empty.
+5. **Lines:** grouped per meter by the UBM code they should carry, on both sides, and totals compared, so several DSS usage reads can match one UBM line.
+   - A DSS item description becomes a sheet code; if that isn't a UBM code, the `CHG_` prefix is stripped, and reactive items go through `aliases()`.
+   - Flags: Only in UBM / Only in DSS, Coded differently (same charge, different code), Charge / Usage / Unit differs, DSS item not in the sheet.
+   - DS codes in `infoCodes()` (MULTIPLIER, READING: meter data UBM keeps no line for) get a note, not a flag.
+   - If one whole bill is missing, its fields show "Nothing to compare" and nothing is counted as a difference.
+6. The result goes into `appsmith.store.bcResult`, which the widget reads through `defaultModel`. Widget events: `onLookup`, `onChoose`, `onOpenUbm`. The UBM link is `https://ubm.constellationnavigator.com/{customer_id}/bills/{bill_id}`.
+
+## The databases
+
+Both are configured as Appsmith datasources. Credentials live only in Appsmith; the git export strips them. You can't connect to either from this machine (IP allowlist), so **every query must be tested in the Appsmith editor**. Give the user discovery SQL in chat to run there; don't commit test queries.
+
+### DSS_Database: the FDG/DSS replica, SQL Server (`mssql-plugin`), read-only
+- T-SQL: `TOP n` / `OFFSET … FETCH`, never `LIMIT`.
+- Appsmith returns datetime columns as epoch ms. Use `CONVERT(varchar(10), col, 23)` in the SELECT. `date` columns come back as text.
+- Our customers are `dbo.Client` with `IdProvider = 7`.
+- **UBM's FDG ref = `dbo.Bill.IdBill`.** Verified: UBM bill 1108625 → ref 6891284 → Bill row (IdClient 986, IdClientAccount 263847, 3 meters, 31 data items).
+- `dbo.Bill` (header): IdBill, IdBillBatch, IdBatch, IdClient, IdClientAccount, IdVendor, IdBillStatus, InvoiceNumber, CustomerNumber, ControlCode, InvoiceDate, DueDate, PreviousBalance, Payments, Adjustments, BalanceForward, Deposit, CurrentCharges1-3, Tax, Misc, LateFee, TotalDue, CurrentFilename, MeterCount, DataItemCount, CreatedOn, p_delete_me.
+- `dbo.BillLineItem` = one row per meter on a bill (≈ UBM bill_items): IdBillLineItem, IdBill, IdCASALineItem, ID_RateCode, ServiceAddress, SPID, MeterReference, Estimated, ActualUse/Supply/Demand, ServiceStart, ServiceEnd, DaysOfService, Ordinal, p_delete_me.
+- `dbo.BillService` = the charge and usage lines (≈ UBM line items): IdBillService, IdBillLineItem, idCASALService, idUnit, Caption, **Acutal** (misspelled in the DB: the usage value), Billed, Cost, Ordinal, p_delete_me. A meter can have several "Usage" rows, one per meter read.
+- What a line is: BillService.idCASALService → `dbo.CASALService` (IdServiceItem, IdUnit, Caption) → `dbo.ServiceItem`:
+  - ServiceItemDescription is the sheet's text, e.g. "USE (U)-PR", "Fee-PR", "Adjustment (UC)-PR", "Tax-City-PR", "Charge-PR".
+  - Lookups: ServiceItemType (Actual = U, Amount = C, Both = UC), ServiceItemDesignation, ServiceItemClass, ServiceItemValidationType.
+- Units: `dbo.Unit` (Description, IsDemand, IsReactive, IsCurrency; "$" means a charge).
+- Meter setup: `dbo.CASALineItem` (IdCAServiceAccount, IdService, ServiceAddressZipCode, MeterReference) → `dbo.CAServiceAccount` (ServiceAccountNumber, Id_BillClass) → `dbo.BillClass`.
+- Utility: `dbo.Service.DefaultDescription` (SEWER, WATER, FIREPROTECTION, …).
+- Also present, not used yet: Vendor (VendorCode), ClientAccount, BillBatch (OriginalFileName), VendorLineItemMap / MappedLineItem / DataElement (vendor line-item mapping), BillStatusLog, BillingAccountView.
+- Version: SQL Server 2016 SP3 (13.0.7050), so `FOR JSON` works.
+- Not yet known: whether ClientAccount holds the billing account number (the page reads it from JSON and guesses the key), and the rate-code table behind ID_RateCode.
+
+### UBM_Database: UBM, PostgreSQL (`postgres-plugin`), read-only, version < 12
+- Tables are in the `bill_management_v2.` schema.
+- UBM bill ID = `bill_metas.id` = `bill_metas_bill_records.bill_meta_id`. Use `status = 'active'` to get the current `bill_records` row.
+- FDG ref: `bill_records.payload->'fdg'->>'ref'`. The keys are snake_case (`batch_id`, `vendor_id`, `client`, `file`), not the camelCase UBM shows. There is no index, so search it only with a narrowing filter.
+- Meters: `bill_items` (bill_record_id, commodity, account_code, meter_serial, bill_type, rate_code, start_date, end_date, days_of_service, estimated, service_address, service_zip, service_location).
+- Lines: `analytics_billing_line_items` (bill_id, bill_item_id, description, code, category, usage, uom, charge, commodity). `bill_id` is the UBM bill ID (verified on 1108625).
+  - `description` is the sheet's item name with its type suffix ("Fee (C)", "USE (U)", "Adjustment (UC)"), not the printed bill text. The page takes a UBM line's type from that suffix.
+  - UBM stores 0, not null, for the value a type doesn't carry (usage on C lines, charge on U lines). The page drops those and treats null and 0 as equal.
+  - UBM does not combine usage reads: one USE_USE line per read, as in DSS.
+- Totals: `bills_total_amount_charges_prior` (total_charges, prior_balance, total_amount).
+- Vendor: `customers_providers_vendors` (code + customer_id).
+- Addresses: `"records"` (bill_to_address, remittance_address).
+- CTEs are always materialised. Use scalar subqueries, not LATERAL, for optional per-row lookups.
+
+## Appsmith rules this code already follows (keep to them)
+
+- **Prepared statements are off.** `{{ }}` is literal text substitution: quote string bindings, double the single quotes in JS first, don't cast a substituted value, no regex inside bindings.
+- **Taking a query's `.run`:** take it before the first `await` (see `_runner`), or chained runs fail with "run is not a function".
+- **Queries in a JSObject:** don't both run a query and read its `.data` in the same JSObject; use the value `run()` returns.
+- **Custom widget model:** `updateModel` state is wiped on any re-evaluation. Keep UI state in React, send it out with `triggerEvent`, and read event values as `self.x` in handlers.
+- **No query names in comments:** don't write entity names (query.run / query.data) in JS comments, because Appsmith scans them for dependencies.
+- **No self-recursion** inside a JSObject function: it causes a cyclic dependency.
+- **Limits:** keep query timeouts ≤ 55 s (Appsmith cuts requests at about 60 s) and responses under 5 MB.
+- **Downloads:** the custom widget iframe can't download files; route them through Appsmith `download()`.
+
+## Next steps
+
+1. Commit the page and `scripts/bill-compare/` together on `ubm_ds_compare`, then push, once the user asks.
+2. In the editor, try bill 1108625 (UBM) / 6891284 (DSS) and fix whichever query fails. Likely suspects: `FOR JSON` on an older server, column names, and UBM date filters.
+3. Fill the DSS side for rate plan and the addresses, and confirm the billing-account column in ClientAccount.
+4. ~~Usage reads / description~~: settled on bill 1108625 (see UBM_Database above).

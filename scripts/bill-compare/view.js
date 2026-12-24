@@ -1,0 +1,155 @@
+import React, { useState, useEffect } from "https://esm.sh/react@18.2.0";
+import { createRoot } from "https://esm.sh/react-dom@18.2.0/client";
+import htm from "https://esm.sh/htm@3.1.1";
+const html = htm.bind(React.createElement);
+
+/* Bill Compare: a UBM bill next to the same bill in DSS. The search text lives
+   in this widget's own state and goes out with triggerEvent; the model only
+   brings the result in. */
+
+function useModel() {
+  const [m, setM] = useState(appsmith.model || {});
+  useEffect(() => {
+    const up = () => setM(Object.assign({}, appsmith.model || {}));
+    up();
+    if (typeof appsmith.onModelChange === "function") appsmith.onModelChange(up);
+    const t = setInterval(up, 500);
+    return () => clearInterval(t);
+  }, []);
+  return m;
+}
+
+const money = n => n === null || n === undefined || n === "" || isNaN(Number(n)) ? "" :
+  Number(n).toLocaleString("en-US", { style: "currency", currency: "USD" });
+const qty = n => n === null || n === undefined || n === "" ? "" : Number(n).toLocaleString("en-US", { maximumFractionDigits: 4 });
+const show = (f, v) => v === null ? "" : f.kind === "money" ? money(v) : v;
+
+const STATUS = {
+  same: ["ok", "Match"], close: ["ok", "Close match"], diff: ["bad", "Differs"],
+  ubm_empty: ["bad", "Empty in UBM"], dss_empty: ["bad", "Empty in DSS"],
+  both_empty: ["muted", "Empty in both"], no_dss: ["muted", "Not in DSS"], no_pair: ["muted", "Nothing to compare"]
+};
+const isBad = s => s === "diff" || s === "ubm_empty" || s === "dss_empty";
+
+function Tag({ s }) {
+  const t = STATUS[s] || ["muted", s];
+  return html`<span className=${"tag " + t[0]}>${t[1]}</span>`;
+}
+
+function FieldTable({ rows, onlyBad }) {
+  const shown = onlyBad ? rows.filter(r => isBad(r.status)) : rows;
+  if (!shown.length) return html`<div className="msg small">All fields match.</div>`;
+  return html`<table>
+    <thead><tr><th style=${{ width: "170px" }}>Field code</th><th style=${{ width: "200px" }}>Field</th><th>UBM</th><th>DSS</th><th style=${{ width: "130px" }}>Check</th></tr></thead>
+    <tbody>${shown.map(r => html`<tr key=${r.code} className=${isBad(r.status) ? "bad" : ""}>
+      <td className="code">${r.code}</td>
+      <td>${r.label}</td>
+      <td>${r.ubm ? show(r, r.ubm) : html`<span className="empty">empty</span>`}</td>
+      <td>${r.dss === null ? html`<span className="empty">—</span>` : r.dss ? show(r, r.dss) : html`<span className="empty">empty</span>`}</td>
+      <td><${Tag} s=${r.status} /></td>
+    </tr>`)}</tbody>
+  </table>`;
+}
+
+function List({ items }) {
+  if (!items || !items.length) return html`<span className="empty">—</span>`;
+  return items.map((x, i) => html`<span key=${i} className="li">${x}</span>`);
+}
+
+function GroupTable({ groups, onlyBad }) {
+  const shown = onlyBad ? groups.filter(g => g.issues.length) : groups;
+  if (!groups.length) return html`<div className="msg small">No charge or usage lines on either side.</div>`;
+  if (!shown.length) return html`<div className="msg small">Every line matches.</div>`;
+  return html`<table>
+    <thead><tr>
+      <th>UBM code</th><th>UBM lines</th><th>DSS lines</th>
+      <th className="r">UBM usage</th><th className="r">DSS usage</th><th>Unit</th>
+      <th className="r">UBM charge</th><th className="r">DSS charge</th><th>Check</th>
+    </tr></thead>
+    <tbody>${shown.map((g, i) => html`<tr key=${i} className=${g.issues.length ? "bad" : ""}>
+      <td className="code">${g.code || html`<span className="empty">none</span>`}${g.dsCodes.length && g.dsCodes[0] !== g.code ? html`<span className="sub">DS ${g.dsCodes.join(", ")}</span>` : ""}</td>
+      <td><${List} items=${g.ubmDescs} />${g.ubmCount > 1 ? html`<span className="sub">${g.ubmCount} lines</span>` : ""}</td>
+      <td><${List} items=${g.dssDescs} />${g.dssCount > 1 ? html`<span className="sub">${g.dssCount} rows</span>` : ""}</td>
+      <td className="r">${qty(g.ubmUsage)}</td>
+      <td className="r">${qty(g.dssUsage)}</td>
+      <td>${Array.from(new Set(g.ubmUnits.concat(g.dssUnits))).join(" / ")}</td>
+      <td className="r">${money(g.ubmCharge)}</td>
+      <td className="r">${money(g.dssCharge)}</td>
+      <td>${g.issues.length ? g.issues.map((x, k) => html`<span key=${k} className="issue">${x}</span>`) : html`<span className="okmark">Match</span>`}
+        ${g.notes.map((x, k) => html`<span key=${"n" + k} className="note">${x}</span>`)}</td>
+    </tr>`)}</tbody>
+  </table>`;
+}
+
+function Options({ res }) {
+  return html`<div>
+    <h3>${res.q} is both a UBM bill ID and a DSS bill ID<span className="sub">Pick the one you meant</span></h3>
+    <table>
+      <thead><tr><th>Side</th><th>Bill</th><th>Customer</th><th>Invoice date</th><th></th></tr></thead>
+      <tbody>${res.options.map((o, i) => html`<tr key=${i}>
+        <td>${o.side === "ubm" ? "UBM bill ID" : "DSS bill ID"}</td>
+        <td>${o.side === "ubm" ? o.billId + (o.fdgRef ? " (FDG ref " + o.fdgRef + ")" : "") : o.idBill}</td>
+        <td>${o.customer || ""}</td><td>${o.date || ""}</td>
+        <td><button className="btn small" onClick=${() => appsmith.triggerEvent("onChoose", { opt: o })}>Compare</button></td>
+      </tr>`)}</tbody>
+    </table>
+  </div>`;
+}
+
+function Result({ res }) {
+  const [onlyBad, setOnlyBad] = useState(false);
+  return html`<div>
+    <div className="summary">
+      <div className="kv"><span className="k">UBM bill ID</span>${res.billId
+        ? html`<button className="link" title="Open in UBM" onClick=${() => appsmith.triggerEvent("onOpenUbm", { billId: res.billId, customerId: res.customerId })}>${res.billId}</button>`
+        : html`<span className="v">not found</span>`}</div>
+      <div className="kv"><span className="k">DSS bill ID (FDG ref)</span><span className="v">${res.idBill || "not found"}</span></div>
+      <div className="kv"><span className="k">Customer</span><span className="v">${res.customer || "—"}</span></div>
+      <div className="kv"><span className="k">Vendor</span><span className="v">${res.vendor || "—"}</span></div>
+      <div className="kv"><span className="k">Invoice date</span><span className="v">${res.invoiceDate || "—"}</span></div>
+      <div className="kv"><span className="k">Lines</span><span className="v">UBM ${res.lineCountU} · DSS ${res.lineCountD}</span></div>
+    </div>
+    ${res.note && html`<div className="msg warn">${res.note}</div>`}
+    <div className="chips">
+      <span className=${"chip " + (res.fieldDiffs ? "warn" : "ok")}>${res.fieldDiffs} field${res.fieldDiffs === 1 ? "" : "s"} differ</span>
+      <span className=${"chip " + (res.groupDiffs ? "warn" : "ok")}>${res.groupDiffs} line group${res.groupDiffs === 1 ? "" : "s"} to review</span>
+      ${res.unpairedMeters ? html`<span className="chip warn">${res.unpairedMeters} meter${res.unpairedMeters === 1 ? "" : "s"} on one side only</span>` : ""}
+      <span className="grow"></span>
+      <label className="toggle"><input type="checkbox" checked=${onlyBad} onChange=${e => setOnlyBad(e.target.checked)} /> Only show differences</label>
+    </div>
+
+    <h3>Bill fields</h3>
+    <${FieldTable} rows=${res.billFields} onlyBad=${onlyBad} />
+
+    ${res.meters.map(m => html`<div key=${m.key}>
+      <h3>${m.title || "Meter"}<span className="sub">${m.ubmItem ? "UBM bill item " + m.ubmItem : "not in UBM"} · ${m.dssItem ? "DSS line item " + m.dssItem : "not in DSS"}</span></h3>
+      <${FieldTable} rows=${m.fields} onlyBad=${onlyBad} />
+      <div style=${{ height: "10px" }}></div>
+      <${GroupTable} groups=${m.groups} onlyBad=${onlyBad} />
+    </div>`)}
+  </div>`;
+}
+
+function App() {
+  const m = useModel();
+  const res = m.result || null;
+  const [q, setQ] = useState("");
+  useEffect(() => { if (res && res.q && !q) setQ(res.q); }, [res && res.q]);
+  const loading = !!(res && res.loading);
+  const go = () => { if (q.trim() && !loading) appsmith.triggerEvent("onLookup", { q: q.trim() }); };
+  return html`<div className="wrap">
+    <div className="search">
+      <input value=${q} placeholder="UBM bill ID or DSS bill ID" onChange=${e => setQ(e.target.value)}
+        onKeyDown=${e => { if (e.key === "Enter") go(); }} />
+      <button className="btn primary" disabled=${loading || !q.trim()} onClick=${go}>${loading ? "Comparing…" : "Compare"}</button>
+      <span className="hint">The DSS bill ID is the FDG ref on the UBM bill.</span>
+    </div>
+    ${!res && html`<div className="msg">Type a UBM bill ID or a DSS bill ID to see the bill as UBM has it next to the same bill in DSS. Bill fields and meter fields are compared side by side, and each meter's lines are grouped by the UBM code they should carry, using the DSS Prompt Support mapping, so you can see lines that are missing, coded differently or carry a different amount.</div>`}
+    ${res && res.loading && html`<div className="msg">Loading bill ${res.q} from UBM and DSS…</div>`}
+    ${res && res.error && html`<div className="msg err">${res.error}</div>`}
+    ${res && res.options && html`<${Options} res=${res} />`}
+    ${res && res.billFields && html`<${Result} key=${String(res.billId) + res.idBill + res.loadedAt} res=${res} />`}
+  </div>`;
+}
+
+createRoot(document.getElementById("root")).render(html`<${App} />`);

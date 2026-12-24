@@ -1,0 +1,66 @@
+{
+  "bottomRow": 5,
+  "isLoading": false,
+  "isVisible": true,
+  "key": "bc_pageinit_k",
+  "leftColumn": 36,
+  "maxDynamicHeight": 9000,
+  "minDynamicHeight": 4,
+  "mobileBottomRow": 5,
+  "mobileLeftColumn": 36,
+  "mobileRightColumn": 40,
+  "mobileTopRow": 1,
+  "parentColumnSpace": 16.453125,
+  "parentId": "0",
+  "parentRowSpace": 10,
+  "renderMode": "CANVAS",
+  "rightColumn": 40,
+  "topRow": 1,
+  "version": 1,
+  "widgetId": "bc_pageinit_w",
+  "widgetName": "PageInit",
+  "backgroundColor": "transparent",
+  "borderColor": "transparent",
+  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+  "borderWidth": "0",
+  "boxShadow": "none",
+  "defaultModel": "{{ ({}) }}",
+  "dynamicBindingPathList": [
+    {
+      "key": "borderRadius"
+    },
+    {
+      "key": "theme"
+    },
+    {
+      "key": "defaultModel"
+    }
+  ],
+  "dynamicHeight": "FIXED",
+  "dynamicPropertyPathList": [],
+  "dynamicTriggerPathList": [
+    {
+      "key": "onReady"
+    }
+  ],
+  "events": [
+    "onReady"
+  ],
+  "isCanvas": false,
+  "needsErrorInfo": false,
+  "responsiveBehavior": "fill",
+  "shouldScrollContents": false,
+  "srcDoc": {
+    "css": "body{margin:0;background:transparent;}",
+    "html": "<div id=\"root\"></div>",
+    "js": "import React, { useEffect } from \"https://esm.sh/react@18.2.0\";\nimport ReactDOM from \"https://esm.sh/react-dom@18.2.0\";\nfunction App(){\n  useEffect(function(){\n    var fired=false;\n    var t=setTimeout(function(){ if(!fired && typeof appsmith.triggerEvent===\"function\"){ fired=true; appsmith.triggerEvent(\"onReady\"); } },350);\n    return function(){ clearTimeout(t); };\n  },[]);\n  return React.createElement(\"div\",null);\n}\nReactDOM.render(React.createElement(App,null),document.getElementById(\"root\"));\n"
+  },
+  "uncompiledSrcDoc": {
+    "css": "body{margin:0;background:transparent;}",
+    "html": "<div id=\"root\"></div>",
+    "js": "import React, { useEffect } from \"https://esm.sh/react@18.2.0\";\nimport ReactDOM from \"https://esm.sh/react-dom@18.2.0\";\nfunction App(){\n  useEffect(function(){\n    var fired=false;\n    var t=setTimeout(function(){ if(!fired && typeof appsmith.triggerEvent===\"function\"){ fired=true; appsmith.triggerEvent(\"onReady\"); } },350);\n    return function(){ clearTimeout(t); };\n  },[]);\n  return React.createElement(\"div\",null);\n}\nReactDOM.render(React.createElement(App,null),document.getElementById(\"root\"));\n"
+  },
+  "theme": "{{appsmith.theme}}",
+  "type": "CUSTOM_WIDGET",
+  "onReady": "{{ BillCompare.initPage() }}"
+}

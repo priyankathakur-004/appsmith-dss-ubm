@@ -33,6 +33,10 @@
     {
       "id": "Bill Payment Status",
       "isDefault": false
+    },
+    {
+      "id": "Bill Compare",
+      "isDefault": false
     }
   ],
   "unpublishedApplicationDetail": {

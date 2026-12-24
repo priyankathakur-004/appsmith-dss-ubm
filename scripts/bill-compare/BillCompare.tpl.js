@@ -1,0 +1,447 @@
+export default {
+	// Bill Compare: one bill as UBM has it next to the same bill in DSS (FDG).
+	// Type a UBM bill ID or a DSS bill ID (UBM keeps the DSS bill ID as the FDG
+	// ref). The page loads both bills, pairs their meters by utility, groups the
+	// lines on each side by the UBM code they should carry (the DSS line's item
+	// is turned into a code with the DSS Prompt Support sheet), and flags what
+	// does not match.
+
+	// From the DSS Prompt Support sheet.
+	// items: UBM items [description, code, type U / C / UC, category, FDG description]
+	// ds: DSS item description (lower case) -> [DS code, designation, service type]
+	// uom: commodity + unit pairs UBM supports, upper case without spaces
+	mapping() {
+		return __MAPPING__;
+	},
+
+	// DS codes the sheet spells differently from the UBM code (reactive items).
+	// Inferred from the UBM item names; extend when a new one shows up.
+	aliases() {
+		return {
+			MIDPKREACTIVEUSE: 'REACTUSE_MIDPK',
+			OFFPKREACTIVEUSE: 'REACTUSE_OFFPK',
+			ONPKREACTIVEUSE: 'REACTUSE_ONPK',
+			REACTBILLEDDEM: 'BILLEDREACTDEM_USE',
+			REACTIVEDEMAND: 'REACT_DEM'
+		};
+	},
+
+	// DS codes for meter data that DSS keeps as lines and UBM does not (reads,
+	// multipliers). A DSS line with one of these is shown with a note, not flagged.
+	infoCodes() {
+		return { MULTIPLIER: 'meter multiplier', READING: 'meter reading' };
+	},
+
+	initPage() {
+		const q = appsmith.URL.queryParams.bill_id || appsmith.URL.queryParams.q;
+		if (q) this.lookup(String(q));
+	},
+
+	// The query's run function, taken before the first await: Appsmith re-evaluates the page
+	// while an async function waits, and a later lookup of .run can come back empty.
+	_runner(query) {
+		const fn = query && query.run;
+		if (typeof fn !== 'function') return () => { throw new Error('The page is still loading. Wait a moment and try again.'); };
+		return fn.bind(query);
+	},
+
+	_friendly(e) {
+		const m = String((e && e.message) || e || '');
+		if (/timed out|statement timeout|canceling statement|could not connect to our servers/i.test(m))
+			return 'The search took too long. Try the UBM bill ID instead.';
+		return m.slice(0, 400) || 'Something went wrong.';
+	},
+
+	_runners() {
+		return {
+			ubmById: this._runner(ubm_find_by_id),
+			ubmByRef: this._runner(ubm_find_by_ref),
+			ubmBill: this._runner(ubm_bill),
+			dssFind: this._runner(dss_find_bill),
+			dssBill: this._runner(dss_bill),
+			dssLines: this._runner(dss_bill_lines)
+		};
+	},
+
+	// A number can be a UBM bill ID, a DSS bill ID, or both: both are looked up.
+	async lookup(q) {
+		const R = this._runners();
+		const text = String(q || '').trim();
+		if (!/^\d{1,12}$/.test(text)) return storeValue('bcResult', { q: text, error: 'Type a UBM bill ID or a DSS bill ID (numbers only).' }, false);
+		const n = Number(text);
+		await storeValue('bcResult', { loading: true, q: text }, false);
+		try {
+			const ubm = (await R.ubmById({ billId: n })) || [];
+			const dss = (await R.dssFind({ idBill: n })) || [];
+			const options = [];
+			if (ubm.length) options.push({ side: 'ubm', billId: n, fdgRef: ubm[0].fdg_ref, customer: ubm[0].customer_name, date: ubm[0].statement_date });
+			if (dss.length) options.push({ side: 'dss', idBill: n, customer: dss[0].ClientName, date: dss[0].InvoiceDate });
+			if (!options.length) return storeValue('bcResult', { q: text, error: 'No UBM bill or DSS bill has the ID ' + text + '.' }, false);
+			if (options.length > 1) return storeValue('bcResult', { q: text, options: options }, false);
+			await this._open(R, options[0], text);
+		} catch (e) {
+			await storeValue('bcResult', { q: text, error: this._friendly(e) }, false);
+		}
+	},
+
+	// Opens one side when the number matched both a UBM bill and a DSS bill.
+	async choose(opt) {
+		const R = this._runners();
+		const text = String((opt && (opt.billId || opt.idBill)) || '');
+		if (!opt || !text) return;
+		await storeValue('bcResult', { loading: true, q: text }, false);
+		try {
+			await this._open(R, opt, text);
+		} catch (e) {
+			await storeValue('bcResult', { q: text, error: this._friendly(e) }, false);
+		}
+	},
+
+	_day(iso, add) {
+		const d = new Date(iso + 'T00:00:00Z');
+		if (isNaN(d.getTime())) return '';
+		d.setUTCDate(d.getUTCDate() + add);
+		return d.toISOString().slice(0, 10);
+	},
+
+	// Finds the other side of the bill, then loads both.
+	async _open(R, opt, q) {
+		let billId = 0, idBill = 0, note = '';
+		if (opt.side === 'ubm') {
+			billId = Number(opt.billId);
+			idBill = Number(opt.fdgRef) || 0;
+			if (!idBill) note = 'This UBM bill has no FDG ref, so there is no DSS bill to compare with.';
+		} else {
+			idBill = Number(opt.idBill);
+			const dt = /^\d{4}-\d{2}-\d{2}$/.test(String(opt.date || '')) ? opt.date : '';
+			const hits = (await R.ubmByRef(dt ? { ref: idBill, from: this._day(dt, -7), to: this._day(dt, 7) } : { ref: idBill })) || [];
+			if (hits.length) billId = Number(hits[0].bill_id);
+			if (hits.length > 1) note = hits.length + ' UBM bills carry this FDG ref; showing ' + billId + '.';
+			if (!hits.length) note = 'No UBM bill dated near this DSS bill carries it as its FDG ref.';
+		}
+		const ubmRows = billId ? ((await R.ubmBill({ billId: billId })) || []) : [];
+		const dssHead = idBill ? (((await R.dssBill({ idBill: idBill })) || [])[0] || null) : null;
+		const dssRows = dssHead ? ((await R.dssLines({ idBill: idBill })) || []) : [];
+		if (idBill && !dssHead && !note) note = 'The FDG ref ' + idBill + ' is not a bill in DSS.';
+		const res = this._compare(ubmRows, dssHead, dssRows);
+		await storeValue('bcResult', Object.assign(res, { q: q, note: note, from: opt.side }), false);
+	},
+
+	_val(x) {
+		if (x === null || x === undefined) return '';
+		return String(x).trim();
+	},
+
+	_json(s) {
+		if (!s) return {};
+		if (typeof s === 'object') return s;
+		try { return JSON.parse(s); } catch (e) { return {}; }
+	},
+
+	// First non-empty value among the keys a JSON row might use.
+	_pick(obj, keys) {
+		for (let i = 0; i < keys.length; i++) {
+			const v = obj[keys[i]];
+			if (v !== null && v !== undefined && String(v).trim() !== '') return String(v).trim();
+		}
+		return '';
+	},
+
+	_norm(s) {
+		return String(s || '').toLowerCase().split('').filter(ch => /[a-z0-9]/.test(ch)).join('');
+	},
+
+	// Compares two values of one field: 'same', 'diff', 'ubm_empty', 'dss_empty',
+	// 'both_empty' or 'no_dss' (DSS has no such field).
+	_status(kind, u, d) {
+		if (d === null) return 'no_dss';
+		if (!u && !d) return 'both_empty';
+		if (!u) return 'ubm_empty';
+		if (!d) return 'dss_empty';
+		if (kind === 'money' || kind === 'number') {
+			const a = Number(u), b = Number(d);
+			if (!isNaN(a) && !isNaN(b)) return Math.abs(a - b) <= (kind === 'money' ? 0.01 : 0.0001 * Math.max(1, Math.abs(b))) ? 'same' : 'diff';
+		}
+		if (kind === 'bool') {
+			const t = x => ['1', 'true', 't', 'yes', 'y'].indexOf(String(x).toLowerCase()) >= 0;
+			return t(u) === t(d) ? 'same' : 'diff';
+		}
+		if (kind === 'account') {
+			const a = this._norm(u), b = this._norm(d);
+			if (a === b) return 'same';
+			const tail = (x, y) => x.length >= 6 && y.length >= 6 && x.slice(-6) === y.slice(-6);
+			return tail(a, b) ? 'close' : 'diff';
+		}
+		return this._norm(u) === this._norm(d) ? 'same' : 'diff';
+	},
+
+	_field(code, label, kind, u, d) {
+		const ubm = this._val(u);
+		const dss = d === null ? null : this._val(d);
+		return { code: code, label: label, kind: kind, ubm: ubm, dss: dss, status: this._status(kind, ubm, dss) };
+	},
+
+	_billFields(u, h) {
+		const c = this._json(h && h.ClientJson), a = this._json(h && h.AccountJson), v = this._json(h && h.VendorJson), b = this._json(h && h.BatchJson);
+		const d = (x) => h ? x : '';
+		const sum = h ? ['CurrentCharges1', 'CurrentCharges2', 'CurrentCharges3']
+			.map(k => h[k]).filter(x => x !== null && x !== undefined && x !== '').reduce((s, x) => s + Number(x), 0) : 0;
+		const hasCur = h && ['CurrentCharges1', 'CurrentCharges2', 'CurrentCharges3'].some(k => h[k] !== null && h[k] !== undefined && h[k] !== '');
+		return [
+			this._field('*Bill Reference', 'FDG ref / DSS bill ID', 'text', u.fdg_ref, d(h && h.IdBill)),
+			this._field('*ClientID', 'FDG client', 'text', u.fdg_client, d(this._pick(c, ['ClientCode', 'Code', 'ClientID', 'ClientId', 'IdClient']))),
+			this._field('*ORIGINAL FILE NAME', 'Original file name', 'text', u.fdg_file, d(this._pick(b, ['OriginalFileName', 'CurrentFileName']) || (h && h.CurrentFilename))),
+			this._field('REMITNAME', 'Vendor', 'text', u.vendor_name, d(this._pick(v, ['VendorName', 'Name', 'Vendor', 'Description']))),
+			this._field('VENDORCODE', 'Vendor code', 'text', u.vendor_code, d(h && h.VendorCode)),
+			this._field('CLIENTACCOUNT', 'Billing account', 'account', u.client_account, d(this._pick(a, ['AccountNumber', 'ClientAccountNumber', 'AccountNumberRaw', 'Number', 'AccountCode']))),
+			this._field('INVOICENUMBER', 'Invoice number', 'text', u.invoice_number, d(h && h.InvoiceNumber)),
+			this._field('STATEMENTDATE', 'Invoice date', 'date', u.statement_date, d(h && h.InvoiceDate)),
+			this._field('DUEDATE', 'Due date', 'date', u.due_date, d(h && h.DueDate)),
+			this._field('INFO_COST', 'Current charges', 'money', u.total_charges, d(hasCur ? sum : '')),
+			this._field('PRIORBALANCE', 'Past due / previous balance', 'money', u.prior_balance, d(h && h.PreviousBalance)),
+			this._field('TOTALPAYAMOUNT', 'Total amount due', 'money', u.total_amount, d(h && h.TotalDue)),
+			this._field('CONTROLCODE', 'Control code', 'text', '', d(h && h.ControlCode)),
+			this._field('REMITADDRESS', 'Remittance address', 'text', u.remittance_address, null),
+			this._field('BILLTOADDRESS', 'Bill-to address', 'text', u.bill_to_address, null)
+		];
+	},
+
+	_meterFields(u, d) {
+		const has = !!d;
+		const x = (v) => has ? v : '';
+		return [
+			this._field('COMMODITY', 'Utility', 'text', u && u.commodity, x(d && d.Commodity)),
+			this._field('ACCOUNTCODE', 'Service account', 'account', u && u.account_code, x(d && d.ServiceAccountNumber)),
+			this._field('METERSERIAL', 'Meter', 'account', u && u.meter_serial, x(d && d.MeterReference)),
+			this._field('BILLTYPE', 'Vendor type / bill class', 'text', u && u.bill_type, x(d && d.BillClass)),
+			this._field('STARTDATE', 'Service start', 'date', u && u.start_date, x(d && d.ServiceStart)),
+			this._field('ENDDATE', 'Service end', 'date', u && u.end_date, x(d && d.ServiceEnd)),
+			this._field('DAYSOFSERVICE', 'Days of service', 'number', u && u.days_of_service, x(d && d.DaysOfService)),
+			this._field('ESTIMATED', 'Estimated', 'bool', u && u.estimated, x(d && d.Estimated)),
+			this._field('SERVICEADDRESS', 'Service address', 'text', u && u.service_address, x(d && d.ServiceAddress)),
+			this._field('SERVICEADDRESSZIP', 'Service postcode', 'text', u && u.service_zip, x(d && d.ServiceAddressZipCode)),
+			this._field('RATECODE', 'Rate plan', 'text', u && u.rate_code, null)
+		];
+	},
+
+	// The UBM code a DSS line should become, from the sheet.
+	_dsCode(desc, M, ubmCodes) {
+		const hit = M.ds[String(desc || '').trim().toLowerCase()];
+		if (!hit) return { code: '', dsCode: '', mapped: false };
+		let code = hit[0];
+		const info = this.infoCodes()[code];
+		if (info && !ubmCodes[code]) return { code: '', dsCode: code, mapped: false, info: info };
+		if (!ubmCodes[code] && code.indexOf('CHG_') === 0 && ubmCodes[code.slice(4)]) code = code.slice(4);
+		const al = this.aliases();
+		if (!ubmCodes[code] && al[code]) code = al[code];
+		return { code: ubmCodes[code] ? code : '', dsCode: hit[0], mapped: !!ubmCodes[code] };
+	},
+
+	_type(hasUse, hasChg) {
+		return hasUse && hasChg ? 'UC' : hasUse ? 'U' : hasChg ? 'C' : '';
+	},
+
+	_num(x) {
+		return x !== null && x !== undefined && String(x).trim() !== '' && !isNaN(Number(x));
+	},
+
+	// Builds the whole comparison from the UBM rows and the DSS header and rows.
+	_compare(ubmRows, h, dssRows) {
+		const M = this.mapping();
+		const ubmCodes = {};
+		M.items.forEach(i => { ubmCodes[i[1]] = true; });
+		const u0 = ubmRows[0] || {};
+
+		// UBM meters with their lines
+		const uMeters = [], uAt = {};
+		ubmRows.forEach(r => {
+			let m = uAt[r.bill_item_id];
+			if (!m) { m = uAt[r.bill_item_id] = { id: r.bill_item_id, row: r, lines: [] }; uMeters.push(m); }
+			if (this._val(r.code) || this._val(r.description)) {
+				// UBM item names end in their type, e.g. "Fee (C)", and UBM stores 0, not
+				// null, for the value a type does not carry
+				const code = this._val(r.code).toUpperCase();
+				const suf = /\((UC|U|C)\)\s*$/i.exec(this._val(r.description));
+				const sheet = M.items.find(i => i[1] === code);
+				let type = suf ? suf[1].toUpperCase() : sheet && sheet[2] ? sheet[2] : '';
+				let hasUse = this._num(r.usage), hasChg = this._num(r.charge);
+				if (!type) type = this._type(hasUse && Number(r.usage) !== 0, hasChg && Number(r.charge) !== 0);
+				if (type === 'C' && hasUse && Number(r.usage) === 0) hasUse = false;
+				if (type === 'U' && hasChg && Number(r.charge) === 0) hasChg = false;
+				m.lines.push({
+					desc: this._val(r.description), code: code, category: this._val(r.category),
+					type: type, usage: hasUse ? Number(r.usage) : null, charge: hasChg ? Number(r.charge) : null,
+					unit: this._val(r.uom)
+				});
+			}
+		});
+		// DSS meters with their lines
+		const dMeters = [], dAt = {};
+		dssRows.forEach(r => {
+			// DSS fills a missing meter with a placeholder such as !AUTO!:SEWER
+			if (/^!AUTO!/i.test(this._val(r.MeterReference))) r.MeterReference = '';
+			let m = dAt[r.IdBillLineItem];
+			if (!m) { m = dAt[r.IdBillLineItem] = { id: r.IdBillLineItem, row: r, lines: [] }; dMeters.push(m); }
+			if (r.IdBillService !== null && r.IdBillService !== undefined) {
+				const it = String(r.ItemType || '').toLowerCase();
+				const use = this._num(r.ActualValue) ? Number(r.ActualValue) : this._num(r.Billed) ? Number(r.Billed) : null;
+				const chg = this._num(r.Cost) ? Number(r.Cost) : null;
+				const type = it === 'both' ? 'UC' : it === 'actual' ? 'U' : it === 'amount' ? 'C' : this._type(use !== null, chg !== null);
+				const mc = this._dsCode(r.ServiceItemDescription, M, ubmCodes);
+				m.lines.push({
+					desc: this._val(r.ServiceItemDescription), caption: this._val(r.Caption), code: mc.code, dsCode: mc.dsCode, mapped: mc.mapped, info: mc.info || '',
+					type: type, usage: use, charge: chg, unit: this._val(r.Unit) === '$' ? '' : this._val(r.Unit)
+				});
+			}
+		});
+
+		// pair meters: same utility first, then account, meter and dates
+		const score = (u, d) => {
+			const a = u.row, b = d.row;
+			if (this._norm(a.commodity) !== this._norm(b.Commodity)) return 0;
+			let s = 10;
+			if (this._status('account', this._val(a.account_code), this._val(b.ServiceAccountNumber)) !== 'diff') s += 4;
+			if (this._val(a.meter_serial) && this._norm(a.meter_serial) === this._norm(b.MeterReference)) s += 3;
+			if (this._val(a.start_date) === this._val(b.ServiceStart)) s += 1;
+			if (this._val(a.end_date) === this._val(b.ServiceEnd)) s += 1;
+			return s;
+		};
+		const cand = [];
+		uMeters.forEach(u => dMeters.forEach(d => { const s = score(u, d); if (s) cand.push({ u: u, d: d, s: s }); }));
+		cand.sort((x, y) => y.s - x.s);
+		const usedU = {}, usedD = {}, pairs = [];
+		cand.forEach(c => { if (!usedU[c.u.id] && !usedD[c.d.id]) { usedU[c.u.id] = usedD[c.d.id] = true; pairs.push({ u: c.u, d: c.d }); } });
+		uMeters.forEach(u => { if (!usedU[u.id]) pairs.push({ u: u, d: null }); });
+		dMeters.forEach(d => { if (!usedD[d.id]) pairs.push({ u: null, d: d }); });
+
+		let fieldDiffs = 0, groupDiffs = 0, lineCountU = 0, lineCountD = 0;
+		const meters = pairs.map(p => {
+			const raw = this._meterFields(p.u && p.u.row, p.d && p.d.row);
+			const fields = (p.u && p.d) ? raw : raw.map(f => Object.assign(f, { status: 'no_pair' }));
+			const groups = this._groups(p.u ? p.u.lines : [], p.d ? p.d.lines : [], M, ubmCodes, (p.u && p.u.row.commodity) || (p.d && p.d.row.Commodity));
+			fieldDiffs += fields.filter(f => this._bad(f.status)).length;
+			groupDiffs += groups.filter(g => g.issues.length).length;
+			lineCountU += p.u ? p.u.lines.length : 0;
+			lineCountD += p.d ? p.d.lines.length : 0;
+			const r = (p.u && p.u.row) || {}, d = (p.d && p.d.row) || {};
+			return {
+				key: (p.u ? 'u' + p.u.id : '') + (p.d ? 'd' + p.d.id : ''),
+				title: [this._val(r.commodity || d.Commodity), this._val(r.account_code || d.ServiceAccountNumber), this._val(r.meter_serial || d.MeterReference)].filter(Boolean).join(' · '),
+				ubmItem: p.u ? p.u.id : null,
+				dssItem: p.d ? p.d.id : null,
+				fields: fields,
+				groups: groups
+			};
+		});
+		// with one whole bill missing there is nothing to compare: show the fields, count nothing
+		const both = ubmRows.length > 0 && !!h;
+		const billFields = this._billFields(u0, h).map(f => both ? f : Object.assign(f, { status: 'no_pair' }));
+		fieldDiffs += billFields.filter(f => this._bad(f.status)).length;
+		if (!both) groupDiffs = 0;
+		return {
+			billId: u0.bill_id || null,
+			customerId: u0.customer_id || null,
+			idBill: h ? h.IdBill : null,
+			customer: this._val(u0.customer_name) || this._val(h && h.ClientName),
+			vendor: this._val(u0.vendor_name) || this._val(h && h.VendorCode),
+			invoiceDate: this._val(u0.statement_date) || this._val(h && h.InvoiceDate),
+			hasUbm: ubmRows.length > 0,
+			hasDss: !!h,
+			billFields: billFields,
+			meters: meters,
+			unpairedMeters: pairs.filter(p => !p.u || !p.d).length,
+			fieldDiffs: fieldDiffs,
+			groupDiffs: groupDiffs,
+			lineCountU: lineCountU,
+			lineCountD: lineCountD,
+			loadedAt: new Date().toISOString()
+		};
+	},
+
+	_bad(status) {
+		return status === 'diff' || status === 'ubm_empty' || status === 'dss_empty';
+	},
+
+	// Lines of one meter pair, grouped by UBM code on both sides. Usage on
+	// several DSS rows (one per read) is added up, so a UBM line that holds the
+	// total still matches.
+	_groups(uLines, dLines, M, ubmCodes, commodity) {
+		const byCode = {};
+		M.items.forEach(i => { (byCode[i[1]] = byCode[i[1]] || []).push(i); });
+		const byName = {};
+		M.items.forEach(i => { const k = this._norm(i[0]); (byName[k] = byName[k] || []).push(i[1]); });
+		const uom = {};
+		M.uom.forEach(x => { uom[x] = true; });
+		const G = {}, order = [];
+		const get = key => { if (!G[key]) { G[key] = { key: key, u: [], d: [] }; order.push(key); } return G[key]; };
+		uLines.forEach(l => get(l.code || ('?u:' + l.desc)).u.push(l));
+		dLines.forEach(l => get(l.code || ((l.info ? '?i:' : '?d:') + l.desc)).d.push(l));
+		const total = (ls, k) => {
+			const v = ls.filter(l => l[k] !== null);
+			return v.length ? Math.round(v.reduce((s, l) => s + l[k], 0) * 10000) / 10000 : null;
+		};
+		const groups = order.map(key => {
+			const g = G[key];
+			const code = key.indexOf('?') === 0 ? '' : key;
+			const out = {
+				code: code,
+				ubmDescs: Array.from(new Set(g.u.map(l => l.desc).filter(Boolean))),
+				dssDescs: Array.from(new Set(g.d.map(l => l.desc + (l.caption ? ' (' + l.caption + ')' : '')).filter(Boolean))),
+				dsCodes: Array.from(new Set(g.d.map(l => l.dsCode).filter(Boolean))),
+				ubmTypes: Array.from(new Set(g.u.map(l => l.type).filter(Boolean))),
+				dssTypes: Array.from(new Set(g.d.map(l => l.type).filter(Boolean))),
+				ubmUnits: Array.from(new Set(g.u.map(l => l.unit).filter(Boolean))),
+				dssUnits: Array.from(new Set(g.d.map(l => l.unit).filter(Boolean))),
+				ubmUsage: total(g.u, 'usage'), dssUsage: total(g.d, 'usage'),
+				ubmCharge: total(g.u, 'charge'), dssCharge: total(g.d, 'charge'),
+				ubmCount: g.u.length, dssCount: g.d.length,
+				fdg: code && byCode[code] ? byCode[code][0][4] : '',
+				issues: [], notes: []
+			};
+			if (!g.d.length && g.u.length) out.issues.push('Only in UBM');
+			if (key.indexOf('?i:') === 0) out.notes.push('DSS ' + g.d[0].info + ': UBM keeps no line for it');
+			else if (!g.u.length && g.d.length) out.issues.push(code ? 'Only in DSS' : 'DSS item not in the DSS mapping sheet');
+			if (g.u.length && !code) out.issues.push('UBM line has no code');
+			if (g.u.length && g.d.length) {
+				// a missing value and 0 are the same amount
+				const z = x => x === null ? 0 : x;
+				if (Math.abs(z(out.ubmCharge) - z(out.dssCharge)) > 0.01) out.issues.push('Charge differs');
+				if (out.ubmUsage !== null && out.dssUsage !== null) {
+					if (Math.abs(out.ubmUsage - out.dssUsage) > Math.max(0.01, 0.001 * Math.abs(out.dssUsage))) out.issues.push('Usage differs');
+				} else if (z(out.ubmUsage) !== z(out.dssUsage)) out.issues.push('Usage on one side only');
+				const ut = out.ubmTypes.join('/'), dt = out.dssTypes.join('/');
+				if (ut && dt && ut !== dt && !(out.ubmTypes.length === 1 && out.dssTypes.indexOf(ut) >= 0)) out.notes.push('Type: UBM ' + ut + ', DSS ' + dt);
+				const nu = s => this._norm(s);
+				if (out.ubmUnits.length && out.dssUnits.length && nu(out.ubmUnits.join()) !== nu(out.dssUnits.join())) out.issues.push('Unit differs');
+				if (g.d.length > g.u.length && out.dssUsage !== null && !out.issues.length) out.notes.push(g.d.length + ' DSS rows add up to ' + g.u.length + ' UBM line' + (g.u.length === 1 ? '' : 's'));
+			}
+			// UBM line checks against the sheet
+			if (g.u.length && code) {
+				const rows = byCode[code] || [];
+				if (!rows.length) out.issues.push('UBM code not in the DSS mapping sheet');
+				const cats = Array.from(new Set(rows.map(i => i[3])));
+				const badCat = g.u.map(l => l.category).filter(c => c && cats.length && cats.indexOf(c) < 0);
+				if (badCat.length) out.notes.push('UBM category ' + badCat[0] + ', sheet says ' + cats.join(' or '));
+				const names = rows.map(i => this._norm(i[0]));
+				const odd = out.ubmDescs.filter(x => names.length && names.indexOf(this._norm(x)) < 0 && byName[this._norm(x)]);
+				if (odd.length) out.issues.push('UBM description "' + odd[0] + '" is ' + byName[this._norm(odd[0])].join(' / ') + ' in the sheet, not ' + code);
+			}
+			if (g.u.length && out.ubmUnits.length && !/DEM|REACT|POWERFACTOR|LOADFACTOR|PRESSURE|READING|RATE/.test(code)) {
+				const bad = out.ubmUnits.filter(x => !uom[(String(commodity || '') + x).toUpperCase().split(' ').join('')]);
+				if (bad.length) out.notes.push(bad.join(', ') + ' is not a UBM unit for ' + (commodity || 'this utility'));
+			}
+			return out;
+		});
+		// a charge in DSS under one code and in UBM under another: same amount, different code
+		const onlyU = groups.filter(g => g.ubmCount && !g.dssCount), onlyD = groups.filter(g => g.dssCount && !g.ubmCount);
+		onlyD.forEach(d => {
+			const twin = onlyU.find(u => !u.twin && d.dssCharge !== null && u.ubmCharge !== null && Math.abs(d.dssCharge - u.ubmCharge) <= 0.01);
+			if (twin) {
+				twin.twin = true;
+				d.issues = ['Coded differently: DSS ' + (d.code || d.dsCodes.join('/') || 'unmapped') + ', UBM ' + (twin.code || 'no code')];
+				twin.issues = ['Coded differently: UBM ' + (twin.code || 'no code') + ', DSS ' + (d.code || d.dsCodes.join('/') || 'unmapped')];
+			}
+		});
+		return groups;
+	}
+};
