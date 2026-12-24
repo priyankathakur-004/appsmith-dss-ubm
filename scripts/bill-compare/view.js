@@ -125,6 +125,7 @@ function Result({ res }) {
 
     ${res.meters.map(m => html`<div key=${m.key}>
       <h3>${m.title || "Meter"}<span className="sub">${m.ubmItem ? "UBM bill item " + m.ubmItem : "not in UBM"} · ${m.dssItem ? "DSS line item " + m.dssItem : "not in DSS"}</span></h3>
+      ${m.note && html`<div className="msg warn">${m.note}</div>`}
       <${FieldTable} rows=${m.fields} onlyBad=${onlyBad} />
       <div style=${{ height: "10px" }}></div>
       <${GroupTable} groups=${m.groups} onlyBad=${onlyBad} />

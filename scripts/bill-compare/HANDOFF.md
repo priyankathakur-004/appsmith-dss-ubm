@@ -95,6 +95,9 @@ Both are configured as Appsmith datasources. Credentials live only in Appsmith; 
      - 1105000: UBM has the meters but no rows in `analytics_billing_line_items`. The page says so and doesn't count the Only-in-DSS groups.
      - 1105000: supply and distribution meters on one account were crossed; pairing now also scores the bill type. DSS marks the supply account `…_SUPPLY`; an account that differs only by such a suffix is a close match.
      - 1107500: DSS MGal vs UBM GAL (MGAL is N/A in UBM for water/sewer). Gallon and cubic-foot units are converted before comparing (MGAL tried as ×1000 and ×1,000,000).
+   - Third pass 2026-12-24 (1102500 clean; 1106200; 1110000):
+     - 1106200: UBM combined the DSS `…_SUPPLY ONLY` gas meter into the distribution meter (UBM totals = both DSS meters). A meter on one side only whose utility and account (suffix ignored) match exactly one paired meter now has its lines compared there; both meters carry a note and it still counts as one meter on one side only. The vendor name differs for real (UBM "DTE-Entrata Only-No Invoice", DSS "DTE Energy (740786)").
+     - 1110000: UBM current charges = DSS total due less previous balance (a credit adjustment), not DSS CurrentCharges1–3. Either now counts as a match, with a note. UBM again had no lines (2 of 9 bills so far).
    - Still flagged: the service postcode is empty in DSS (`CASALineItem.ServiceAddressZipCode`) on all three meters while UBM has 32504. Possibly a real gap, possibly the wrong DSS column.
 3. Fill the DSS side for rate plan and the addresses, and confirm the billing-account column in ClientAccount.
 4. ~~Usage reads / description~~: settled on bill 1108625 (see UBM_Database above).

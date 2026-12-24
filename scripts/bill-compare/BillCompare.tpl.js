@@ -174,16 +174,36 @@ export default {
 			if (a === b) return 'same';
 			const tail = (x, y) => x.length >= 6 && y.length >= 6 && x.slice(-6) === y.slice(-6);
 			// DSS marks some accounts with a suffix, e.g. 52385-52063_SUPPLY
-			const base = x => this._norm(String(x).replace(/[_\s-]+[A-Za-z]+$/, ''));
-			return tail(a, b) || (base(u) && base(u) === base(d)) ? 'close' : 'diff';
+			return tail(a, b) || (this._acctBase(u) && this._acctBase(u) === this._acctBase(d)) ? 'close' : 'diff';
 		}
 		return this._norm(u) === this._norm(d) ? 'same' : 'diff';
+	},
+
+	// An account without a DSS suffix such as _SUPPLY or _SUPPLY ONLY.
+	_acctBase(x) {
+		return this._norm(String(x || '').replace(/[_-][A-Za-z][A-Za-z ]*$/, ''));
 	},
 
 	_field(code, label, kind, u, d) {
 		const ubm = u === null ? null : this._val(u);
 		const dss = d === null ? null : this._val(d);
 		return { code: code, label: label, kind: kind, ubm: ubm, dss: dss, status: this._status(kind, ubm, dss) };
+	},
+
+	// UBM's current charges can be DSS's total due less previous balance (adjustments
+	// and credits included) rather than DSS's CurrentCharges1-3; either counts as a match.
+	_currentCharges(u, h, cur) {
+		const f = this._field('INFO_COST', 'Current charges', 'money', u.total_charges, h && cur !== null ? cur : '');
+		if (!h || f.status !== 'diff') return f;
+		const n = x => x === null || x === undefined || x === '' || isNaN(Number(x)) ? null : Number(x);
+		const td = n(h.TotalDue), ub = n(u.total_charges);
+		if (td === null || ub === null) return f;
+		const alts = [[td - (n(h.PreviousBalance) || 0), 'total due less previous balance']];
+		if (n(h.BalanceForward) !== null) alts.push([td - n(h.BalanceForward), 'total due less balance forward']);
+		const hit = alts.find(a => Math.abs(a[0] - ub) <= 0.01);
+		if (!hit) return f;
+		return Object.assign(f, { dss: (Math.round(hit[0] * 100) / 100).toFixed(2), status: 'same',
+			note: 'DSS ' + hit[1] + '; DSS current charges are ' + (cur === null ? 'empty' : Number(cur).toFixed(2)) });
 	},
 
 	_billFields(u, h) {
@@ -203,7 +223,7 @@ export default {
 			this._field('INVOICENUMBER', 'Invoice number', 'text', u.invoice_number, d(h && h.InvoiceNumber)),
 			this._field('STATEMENTDATE', 'Invoice date', 'date', u.statement_date, d(h && h.InvoiceDate)),
 			this._field('DUEDATE', 'Due date', 'date', u.due_date, d(h && h.DueDate)),
-			this._field('INFO_COST', 'Current charges', 'money', u.total_charges, d(hasCur ? sum : '')),
+			this._currentCharges(u, h, hasCur ? sum : null),
 			this._field('PRIORBALANCE', 'Past due / previous balance', 'money', u.prior_balance, d(h && h.PreviousBalance)),
 			this._field('TOTALPAYAMOUNT', 'Total amount due', 'money', u.total_amount, d(h && h.TotalDue)),
 			this._field('CONTROLCODE', 'Control code', 'text', null, d(h && h.ControlCode)),
@@ -391,11 +411,31 @@ export default {
 		uMeters.forEach(u => { if (!usedU[u.id]) pairs.push({ u: u, d: null }); });
 		dMeters.forEach(d => { if (!usedD[d.id]) pairs.push({ u: null, d: d }); });
 
+		// a meter on one side only whose utility and account match exactly one paired
+		// meter: the other system combined them, so its lines are compared there
+		const pTitle = p => { const r = (p.u && p.u.row) || {}, d = (p.d && p.d.row) || {};
+			return [this._val(r.commodity || d.Commodity), this._val(r.account_code || d.ServiceAccountNumber), this._val(r.meter_serial || d.MeterReference)].filter(Boolean).join(' · '); };
+		pairs.forEach(p => {
+			if (p.u && p.d) return;
+			const isD = !p.u, row = (p.u || p.d).row;
+			const com = this._norm(isD ? row.Commodity : row.commodity), acc = this._acctBase(isD ? row.ServiceAccountNumber : row.account_code);
+			const hosts = pairs.filter(q => q.u && q.d && this._norm(q.u.row.commodity) === com &&
+				(this._acctBase(q.u.row.account_code) === acc || this._acctBase(q.d.row.ServiceAccountNumber) === acc));
+			if (hosts.length !== 1) return;
+			p.host = hosts[0];
+			(hosts[0].merged = hosts[0].merged || []).push(p);
+		});
+
 		let fieldDiffs = 0, groupDiffs = 0, lineCountU = 0, lineCountD = 0;
 		const meters = pairs.map(p => {
 			const raw = this._meterFields(p.u && p.u.row, p.d && p.d.row);
 			const fields = (p.u && p.d) ? raw : raw.map(f => Object.assign(f, { status: 'no_pair' }));
-			const groups = this._groups(p.u ? p.u.lines : [], p.d ? p.d.lines : [], M, ubmCodes, (p.u && p.u.row.commodity) || (p.d && p.d.row.Commodity));
+			const side = (q, k) => q[k] ? q[k].lines : [];
+			const uL = p.host ? [] : side(p, 'u').concat(...(p.merged || []).map(q => side(q, 'u')));
+			const dL = p.host ? [] : side(p, 'd').concat(...(p.merged || []).map(q => side(q, 'd')));
+			const groups = this._groups(uL, dL, M, ubmCodes, (p.u && p.u.row.commodity) || (p.d && p.d.row.Commodity));
+			const mNote = p.host ? (p.u ? 'DSS' : 'UBM') + ' has no separate meter for this one; its lines are compared under ' + pTitle(p.host) + ', where ' + (p.u ? 'DSS' : 'UBM') + ' combined them.'
+				: p.merged ? 'Lines include those of ' + p.merged.map(q => (q.u ? 'UBM' : 'DSS') + ' meter ' + pTitle(q)).join(', ') + ', which ' + (p.merged[0].u ? 'DSS' : 'UBM') + ' combined with this meter.' : '';
 			fieldDiffs += fields.filter(f => this._bad(f.status)).length;
 			groupDiffs += groups.filter(g => g.issues.length).length;
 			lineCountU += p.u ? p.u.lines.length : 0;
@@ -407,7 +447,8 @@ export default {
 				ubmItem: p.u ? p.u.id : null,
 				dssItem: p.d ? p.d.id : null,
 				fields: fields,
-				groups: groups
+				groups: groups,
+				note: mNote
 			};
 		});
 		// with one whole bill missing there is nothing to compare: show the fields, count nothing
