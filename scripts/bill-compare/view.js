@@ -202,9 +202,13 @@ function BatchView({ m }) {
   </div>`;
 }
 
+// Picks the screen; each screen keeps its own hooks so switching never changes hook order.
 function App() {
   const m = useModel();
-  if (m.batchMode) return html`<${BatchView} m=${m} />`;
+  return m.batchMode ? html`<${BatchView} m=${m} />` : html`<${CompareApp} m=${m} />`;
+}
+
+function CompareApp({ m }) {
   const res = m.result || null;
   const [q, setQ] = useState("");
   useEffect(() => { if (res && res.q && !q) setQ(res.q); }, [res && res.q]);
