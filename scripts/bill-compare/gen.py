@@ -75,11 +75,11 @@ write("jsobjects/BillCompare/metadata.json", {
     "unpublishedCollection": {"name": "BillCompare", "pageId": PAGE, "pluginId": "js-plugin",
                               "pluginType": "JS", "variables": []}
 })
-FUNCS = ["mapping", "aliases", "infoCodes", "initPage", "_runner", "_friendly", "_runners", "lookup", "choose", "_day", "_open",
+FUNCS = ["mapping", "aliases", "infoCodes", "initPage", "_runner", "_friendly", "_runners", "lookup", "choose", "_day", "_open", "_clientCode", "_addr",
          "_val", "_json", "_pick", "_norm", "_status", "_field", "_billFields", "_meterFields", "_dsCode", "_type",
          "_num", "_compare", "_bad", "_groups"]
 ASYNC = {"lookup", "choose", "_open"}
-ARGS = {"_runner": ["query"], "_friendly": ["e"], "lookup": ["q"], "choose": ["opt"], "_day": ["iso", "add"],
+ARGS = {"_runner": ["query"], "_clientCode": ["c", "ubmValue"], "_addr": ["s"], "_friendly": ["e"], "lookup": ["q"], "choose": ["opt"], "_day": ["iso", "add"],
         "_open": ["R", "opt", "q"], "_val": ["x"], "_json": ["s"], "_pick": ["obj", "keys"], "_norm": ["s"],
         "_status": ["kind", "u", "d"], "_field": ["code", "label", "kind", "u", "d"], "_billFields": ["u", "h"],
         "_meterFields": ["u", "d"], "_dsCode": ["desc", "M", "ubmCodes"], "_type": ["hasUse", "hasChg"], "_num": ["x"],
@@ -184,7 +184,7 @@ write("widgets/CompareView.json", custom(
     "{{ ({ result: appsmith.store.bcResult || null }) }}",
     {"onLookup": "{{ BillCompare.lookup(self.q || '') }}",
      "onChoose": "{{ BillCompare.choose(self.opt || null) }}",
-     "onOpenUbm": "{{ navigateTo('https://ubm.constellationnavigator.com/' + (self.customerId || '') + '/bills/' + self.billId, {}, 'NEW_WINDOW') }}"},
+     "onOpenUbm": "{{ navigateTo('https://navigator.appsmith.com/app/ubm-native-app/full-bill-6901c3d936696766c12a28a7', { bill_id: self.billId }, 'NEW_WINDOW') }}"},
     "AUTO_HEIGHT"))
 
 # ---- register the page ----

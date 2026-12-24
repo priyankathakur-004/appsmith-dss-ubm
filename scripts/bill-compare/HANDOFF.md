@@ -35,7 +35,7 @@ The mapping rulebook is the client's spreadsheet **"DSS Prompt Support (2).xlsx"
    - Flags: Only in UBM / Only in DSS, Coded differently (same charge, different code), Charge / Usage / Unit differs, DSS item not in the sheet.
    - DS codes in `infoCodes()` (MULTIPLIER, READING: meter data UBM keeps no line for) get a note, not a flag.
    - If one whole bill is missing, its fields show "Nothing to compare" and nothing is counted as a difference.
-6. The result goes into `appsmith.store.bcResult`, which the widget reads through `defaultModel`. Widget events: `onLookup`, `onChoose`, `onOpenUbm`. The UBM link is `https://ubm.constellationnavigator.com/{customer_id}/bills/{bill_id}`.
+6. The result goes into `appsmith.store.bcResult`, which the widget reads through `defaultModel`. Widget events: `onLookup`, `onChoose`, `onOpenUbm`. The UBM bill ID opens the UBM native app's Full Bill page in a new window: `https://navigator.appsmith.com/app/ubm-native-app/full-bill-6901c3d936696766c12a28a7?bill_id={bill_id}` (Full Bill reads only `bill_id`, the UBM bill ID; see ~/Sites/appsmith-ubm-native, pages/Full Bill).
 
 ## The databases
 
@@ -87,6 +87,7 @@ Both are configured as Appsmith datasources. Credentials live only in Appsmith; 
 ## Next steps
 
 1. Commit the page and `scripts/bill-compare/` together on `ubm_ds_compare`, then push, once the user asks.
-2. In the editor, try bill 1108625 (UBM) / 6891284 (DSS) and fix whichever query fails. Likely suspects: `FOR JSON` on an older server, column names, and UBM date filters.
+2. ~~Live test~~: done 2026-12-24 on the deployed page (`navigator.appsmith.com/app/dss-ubm/bill-compare-…?branch=ubm_ds_compare`). Every query runs, both directions (UBM ID and DSS ID) find the other bill, and all 13 lines of 1108625 match. That test found these false alarms, now fixed: the FDG client compared against IdClient, CONTROLCODE (not on the UBM side), null DSS header values shown as "Not in DSS", Postgres record text in the addresses, and `!AUTO!` meters. A `!AUTO!` meter now falls back to `CASALineItem.MeterReference`, then SPID, else shows "DSS placeholder" (not counted).
+   - Still flagged: the service postcode is empty in DSS (`CASALineItem.ServiceAddressZipCode`) on all three meters while UBM has 32504. Possibly a real gap, possibly the wrong DSS column.
 3. Fill the DSS side for rate plan and the addresses, and confirm the billing-account column in ClientAccount.
 4. ~~Usage reads / description~~: settled on bill 1108625 (see UBM_Database above).

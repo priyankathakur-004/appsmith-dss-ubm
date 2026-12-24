@@ -5,6 +5,7 @@ SELECT
     bli.IdBillLineItem,
     bli.Ordinal AS MeterOrdinal,
     bli.MeterReference,
+    cli.MeterReference AS SetupMeterReference,
     bli.SPID,
     bli.ServiceAddress,
     cli.ServiceAddressZipCode,

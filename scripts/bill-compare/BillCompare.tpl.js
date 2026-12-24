@@ -155,7 +155,10 @@ export default {
 	// 'both_empty' or 'no_dss' (DSS has no such field).
 	_status(kind, u, d) {
 		if (d === null) return 'no_dss';
+		if (u === null) return 'no_ubm';
 		if (!u && !d) return 'both_empty';
+		// an empty amount and 0 are the same amount
+		if (kind === 'money' && (!u || !d) && Number(u || d) === 0) return 'same';
 		if (!u) return 'ubm_empty';
 		if (!d) return 'dss_empty';
 		if (kind === 'money' || kind === 'number') {
@@ -176,20 +179,21 @@ export default {
 	},
 
 	_field(code, label, kind, u, d) {
-		const ubm = this._val(u);
+		const ubm = u === null ? null : this._val(u);
 		const dss = d === null ? null : this._val(d);
 		return { code: code, label: label, kind: kind, ubm: ubm, dss: dss, status: this._status(kind, ubm, dss) };
 	},
 
 	_billFields(u, h) {
 		const c = this._json(h && h.ClientJson), a = this._json(h && h.AccountJson), v = this._json(h && h.VendorJson), b = this._json(h && h.BatchJson);
-		const d = (x) => h ? x : '';
+		// null means DSS has the field but it is empty; only the literal null passed below means DSS has no such field
+		const d = (x) => h && x !== null && x !== undefined ? x : '';
 		const sum = h ? ['CurrentCharges1', 'CurrentCharges2', 'CurrentCharges3']
 			.map(k => h[k]).filter(x => x !== null && x !== undefined && x !== '').reduce((s, x) => s + Number(x), 0) : 0;
 		const hasCur = h && ['CurrentCharges1', 'CurrentCharges2', 'CurrentCharges3'].some(k => h[k] !== null && h[k] !== undefined && h[k] !== '');
 		return [
 			this._field('*Bill Reference', 'FDG ref / DSS bill ID', 'text', u.fdg_ref, d(h && h.IdBill)),
-			this._field('*ClientID', 'FDG client', 'text', u.fdg_client, d(this._pick(c, ['ClientCode', 'Code', 'ClientID', 'ClientId', 'IdClient']))),
+			this._field('*ClientID', 'FDG client', 'text', u.fdg_client, d(this._clientCode(c, u.fdg_client))),
 			this._field('*ORIGINAL FILE NAME', 'Original file name', 'text', u.fdg_file, d(this._pick(b, ['OriginalFileName', 'CurrentFileName']) || (h && h.CurrentFilename))),
 			this._field('REMITNAME', 'Vendor', 'text', u.vendor_name, d(this._pick(v, ['VendorName', 'Name', 'Vendor', 'Description']))),
 			this._field('VENDORCODE', 'Vendor code', 'text', u.vendor_code, d(h && h.VendorCode)),
@@ -200,10 +204,36 @@ export default {
 			this._field('INFO_COST', 'Current charges', 'money', u.total_charges, d(hasCur ? sum : '')),
 			this._field('PRIORBALANCE', 'Past due / previous balance', 'money', u.prior_balance, d(h && h.PreviousBalance)),
 			this._field('TOTALPAYAMOUNT', 'Total amount due', 'money', u.total_amount, d(h && h.TotalDue)),
-			this._field('CONTROLCODE', 'Control code', 'text', '', d(h && h.ControlCode)),
-			this._field('REMITADDRESS', 'Remittance address', 'text', u.remittance_address, null),
-			this._field('BILLTOADDRESS', 'Bill-to address', 'text', u.bill_to_address, null)
+			this._field('CONTROLCODE', 'Control code', 'text', null, d(h && h.ControlCode)),
+			this._field('REMITADDRESS', 'Remittance address', 'text', this._addr(u.remittance_address), null),
+			this._field('BILLTOADDRESS', 'Bill-to address', 'text', this._addr(u.bill_to_address), null)
 		];
+	},
+
+	// The DSS client row's value that matches the UBM FDG client, or its likeliest code column.
+	_clientCode(c, ubmValue) {
+		const want = this._norm(ubmValue);
+		const keys = Object.keys(c || {});
+		const hit = keys.find(k => want && this._norm(c[k]) === want);
+		if (hit) return String(c[hit]);
+		return this._pick(c || {}, ['ClientCode', 'Code', 'ClientID', 'ClientId', 'ShortName', 'ClientName', 'IdClient']);
+	},
+
+	// A Postgres record as text, e.g. ("PO Box 1",,,Pensacola,FL,32523,), as one line.
+	_addr(s) {
+		const t = String(s || '').trim();
+		if (t.charAt(0) !== '(' || t.charAt(t.length - 1) !== ')') return t;
+		const parts = [];
+		let cur = '', q = false;
+		const body = t.slice(1, -1);
+		for (let i = 0; i < body.length; i++) {
+			const ch = body.charAt(i);
+			if (ch === '"') { if (q && body.charAt(i + 1) === '"') { cur += '"'; i++; } else q = !q; }
+			else if (ch === ',' && !q) { parts.push(cur.trim()); cur = ''; }
+			else cur += ch;
+		}
+		parts.push(cur.trim());
+		return parts.filter(Boolean).join(', ');
 	},
 
 	_meterFields(u, d) {
@@ -212,7 +242,8 @@ export default {
 		return [
 			this._field('COMMODITY', 'Utility', 'text', u && u.commodity, x(d && d.Commodity)),
 			this._field('ACCOUNTCODE', 'Service account', 'account', u && u.account_code, x(d && d.ServiceAccountNumber)),
-			this._field('METERSERIAL', 'Meter', 'account', u && u.meter_serial, x(d && d.MeterReference)),
+			Object.assign(this._field('METERSERIAL', 'Meter', 'account', u && u.meter_serial, x(d && d.MeterReference)),
+				has && d.autoMeter && !this._val(d.MeterReference) ? { dss: d.autoMeter, status: 'dss_auto' } : {}),
 			this._field('BILLTYPE', 'Vendor type / bill class', 'text', u && u.bill_type, x(d && d.BillClass)),
 			this._field('STARTDATE', 'Service start', 'date', u && u.start_date, x(d && d.ServiceStart)),
 			this._field('ENDDATE', 'Service end', 'date', u && u.end_date, x(d && d.ServiceEnd)),
@@ -277,9 +308,15 @@ export default {
 		});
 		// DSS meters with their lines
 		const dMeters = [], dAt = {};
-		dssRows.forEach(r => {
+		dssRows.forEach(row => {
+			const r = Object.assign({}, row);
 			// DSS fills a missing meter with a placeholder such as !AUTO!:SEWER
-			if (/^!AUTO!/i.test(this._val(r.MeterReference))) r.MeterReference = '';
+			// then the meter set up for the account, then the SPID
+			if (/^!AUTO!/i.test(this._val(r.MeterReference))) {
+				r.autoMeter = this._val(r.MeterReference);
+				const setup = this._val(r.SetupMeterReference);
+				r.MeterReference = !/^!AUTO!/i.test(setup) && setup ? setup : this._val(r.SPID);
+			}
 			let m = dAt[r.IdBillLineItem];
 			if (!m) { m = dAt[r.IdBillLineItem] = { id: r.IdBillLineItem, row: r, lines: [] }; dMeters.push(m); }
 			if (r.IdBillService !== null && r.IdBillService !== undefined) {

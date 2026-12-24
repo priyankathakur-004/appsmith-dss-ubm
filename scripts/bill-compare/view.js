@@ -27,7 +27,8 @@ const show = (f, v) => v === null ? "" : f.kind === "money" ? money(v) : v;
 const STATUS = {
   same: ["ok", "Match"], close: ["ok", "Close match"], diff: ["bad", "Differs"],
   ubm_empty: ["bad", "Empty in UBM"], dss_empty: ["bad", "Empty in DSS"],
-  both_empty: ["muted", "Empty in both"], no_dss: ["muted", "Not in DSS"], no_pair: ["muted", "Nothing to compare"]
+  both_empty: ["muted", "Empty in both"], no_dss: ["muted", "Not in DSS"], no_pair: ["muted", "Nothing to compare"],
+  no_ubm: ["muted", "Not in UBM"], dss_auto: ["muted", "DSS placeholder"]
 };
 const isBad = s => s === "diff" || s === "ubm_empty" || s === "dss_empty";
 
@@ -44,7 +45,7 @@ function FieldTable({ rows, onlyBad }) {
     <tbody>${shown.map(r => html`<tr key=${r.code} className=${isBad(r.status) ? "bad" : ""}>
       <td className="code">${r.code}</td>
       <td>${r.label}</td>
-      <td>${r.ubm ? show(r, r.ubm) : html`<span className="empty">empty</span>`}</td>
+      <td>${r.ubm === null ? html`<span className="empty">—</span>` : r.ubm ? show(r, r.ubm) : html`<span className="empty">empty</span>`}</td>
       <td>${r.dss === null ? html`<span className="empty">—</span>` : r.dss ? show(r, r.dss) : html`<span className="empty">empty</span>`}</td>
       <td><${Tag} s=${r.status} /></td>
     </tr>`)}</tbody>
@@ -101,7 +102,7 @@ function Result({ res }) {
   return html`<div>
     <div className="summary">
       <div className="kv"><span className="k">UBM bill ID</span>${res.billId
-        ? html`<button className="link" title="Open in UBM" onClick=${() => appsmith.triggerEvent("onOpenUbm", { billId: res.billId, customerId: res.customerId })}>${res.billId}</button>`
+        ? html`<button className="link" title="Open in the UBM app (Full Bill)" onClick=${() => appsmith.triggerEvent("onOpenUbm", { billId: res.billId, customerId: res.customerId })}>${res.billId}</button>`
         : html`<span className="v">not found</span>`}</div>
       <div className="kv"><span className="k">DSS bill ID (FDG ref)</span><span className="v">${res.idBill || "not found"}</span></div>
       <div className="kv"><span className="k">Customer</span><span className="v">${res.customer || "—"}</span></div>
