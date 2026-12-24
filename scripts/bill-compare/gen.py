@@ -75,11 +75,11 @@ write("jsobjects/BillCompare/metadata.json", {
     "unpublishedCollection": {"name": "BillCompare", "pageId": PAGE, "pluginId": "js-plugin",
                               "pluginType": "JS", "variables": []}
 })
-FUNCS = ["mapping", "aliases", "infoCodes", "initPage", "_runner", "_friendly", "_runners", "lookup", "choose", "_day", "_open", "_clientCode", "_addr", "_meterField", "_unitFactors", "_acctBase", "_currentCharges",
+FUNCS = ["mapping", "aliases", "infoCodes", "initPage", "_runner", "_friendly", "_runners", "lookup", "choose", "_day", "_open", "_clientCode", "_addr", "_meterField", "_unitFactors", "_acctBase", "_currentCharges", "_unit", "_load", "batchReset", "batchOne", "_batchRow", "batchCsv",
          "_val", "_json", "_pick", "_norm", "_status", "_field", "_billFields", "_meterFields", "_dsCode", "_type",
          "_num", "_compare", "_bad", "_groups"]
-ASYNC = {"lookup", "choose", "_open"}
-ARGS = {"_runner": ["query"], "_clientCode": ["c", "ubmValue"], "_addr": ["s"], "_meterField": ["u", "d"], "_unitFactors": ["dssUnit", "ubmUnit"], "_acctBase": ["x"], "_currentCharges": ["u", "h", "cur"], "_friendly": ["e"], "lookup": ["q"], "choose": ["opt"], "_day": ["iso", "add"],
+ASYNC = {"lookup", "choose", "_open", "_load", "batchOne", "batchReset"}
+ARGS = {"_runner": ["query"], "_clientCode": ["c", "ubmValue"], "_addr": ["s"], "_meterField": ["u", "d"], "_unitFactors": ["dssUnit", "ubmUnit"], "_acctBase": ["x"], "_currentCharges": ["u", "h", "cur"], "_unit": ["x"], "_load": ["R", "opt"], "batchOne": ["id"], "_batchRow": ["id", "res", "ms", "err"], "_friendly": ["e"], "lookup": ["q"], "choose": ["opt"], "_day": ["iso", "add"],
         "_open": ["R", "opt", "q"], "_val": ["x"], "_json": ["s"], "_pick": ["obj", "keys"], "_norm": ["s"],
         "_status": ["kind", "u", "d"], "_field": ["code", "label", "kind", "u", "d"], "_billFields": ["u", "h"],
         "_meterFields": ["u", "d"], "_dsCode": ["desc", "M", "ubmCodes"], "_type": ["hasUse", "hasChg"], "_num": ["x"],
@@ -176,9 +176,12 @@ if os.path.exists(old):
 write("widgets/CompareView.json", custom(
     "CompareView", "bc_view_k", 7, 120, 0, 64,
     {"css": read("view.css"), "html": "<div id=\"root\"></div>", "js": read("view.js")},
-    "{{ ({ result: appsmith.store.bcResult || null }) }}",
+    "{{ ({ result: appsmith.store.bcResult || null, batchMode: !!appsmith.URL.queryParams.batch, batch: appsmith.store.bcBatch || [] }) }}",
     {"onLookup": "{{ BillCompare.lookup(self.q || '') }}",
      "onChoose": "{{ BillCompare.choose(self.opt || null) }}",
+     "onBatchReset": "{{ BillCompare.batchReset() }}",
+     "onBatchOne": "{{ BillCompare.batchOne(self.id) }}",
+     "onBatchDownload": "{{ download(BillCompare.batchCsv(), 'bill-compare-batch.csv', 'text/csv') }}",
      "onOpenUbm": "{{ navigateTo('https://navigator.appsmith.com/app/ubm-native-app/full-bill-6901c3d936696766c12a28a7', { bill_id: self.billId }, 'NEW_WINDOW') }}"},
     "AUTO_HEIGHT"))
 

@@ -33,6 +33,7 @@ export default {
 	},
 
 	initPage() {
+		if (appsmith.URL.queryParams.batch) return;
 		const q = appsmith.URL.queryParams.bill_id || appsmith.URL.queryParams.q;
 		if (q) this.lookup(String(q));
 	},
@@ -106,6 +107,12 @@ export default {
 
 	// Finds the other side of the bill, then loads both.
 	async _open(R, opt, q) {
+		const res = await this._load(R, opt);
+		await storeValue('bcResult', Object.assign(res, { q: q }), false);
+	},
+
+	// Finds the other side of the bill, loads both and compares them.
+	async _load(R, opt) {
 		let billId = 0, idBill = 0, note = '';
 		if (opt.side === 'ubm') {
 			billId = Number(opt.billId);
@@ -124,7 +131,69 @@ export default {
 		const dssRows = dssHead ? ((await R.dssLines({ idBill: idBill })) || []) : [];
 		if (idBill && !dssHead && !note) note = 'The FDG ref ' + idBill + ' is not a bill in DSS.';
 		const res = this._compare(ubmRows, dssHead, dssRows);
-		await storeValue('bcResult', Object.assign(res, { q: q, note: note, from: opt.side }), false);
+		return Object.assign(res, { note: note, from: opt.side });
+	},
+
+	// ---- batch mode (?batch=1): the widget sends one bill at a time, so each call stays
+	// well inside the JS timeout; results collect in the store and export as CSV ----
+
+	async batchReset() {
+		await storeValue('bcBatch', [], false);
+	},
+
+	async batchOne(id) {
+		const R = this._runners();
+		const n = Number(id), t0 = Date.now();
+		let row;
+		try {
+			const ubm = (await R.ubmById({ billId: n })) || [];
+			let opt = null;
+			if (ubm.length) opt = { side: 'ubm', billId: n, fdgRef: ubm[0].fdg_ref };
+			else {
+				const dss = (await R.dssFind({ idBill: n })) || [];
+				if (dss.length) opt = { side: 'dss', idBill: n, date: dss[0].InvoiceDate };
+			}
+			row = opt ? this._batchRow(n, await this._load(R, opt), Date.now() - t0, '')
+				: this._batchRow(n, null, Date.now() - t0, 'Not a UBM or DSS bill');
+		} catch (e) {
+			row = this._batchRow(n, null, Date.now() - t0, this._friendly(e));
+		}
+		const list = (appsmith.store.bcBatch || []).filter(r => r.id !== n).concat([row]);
+		await storeValue('bcBatch', list, false);
+		return row;
+	},
+
+	// One bill's result as flat lists of what differs and what was noted.
+	_batchRow(id, res, ms, err) {
+		if (!res) return { id: id, error: err, ms: ms, fields: [], groups: [], notes: [] };
+		const bad = f => this._bad(f.status);
+		const fv = f => f.code + ': ' + (f.ubm === null ? '-' : f.ubm) + ' | ' + (f.dss === null ? '-' : f.dss);
+		const fields = res.billFields.filter(bad).map(fv), groups = [], notes = [];
+		if (res.note) notes.push(res.note);
+		if (res.noUbmLines) notes.push('UBM has no lines');
+		res.billFields.filter(f => f.note || f.status === 'close').forEach(f => notes.push(fv(f) + ' (' + f.status + (f.note ? '; ' + f.note : '') + ')'));
+		res.meters.forEach(m => {
+			const t = m.title || 'meter';
+			m.fields.filter(bad).forEach(f => fields.push(t + ' / ' + fv(f)));
+			m.fields.filter(f => f.status === 'close' || f.status === 'dss_auto').forEach(f => notes.push(t + ' / ' + fv(f) + ' (' + f.status + ')'));
+			if (m.note) notes.push(t + ': ' + m.note);
+			m.groups.forEach(g => {
+				const d = (g.code || '(no code)') + ' [' + (g.ubmDescs.join('/') || '-') + ' vs ' + (g.dssDescs.join('/') || '-') + '] use ' +
+					g.ubmUsage + '/' + g.dssUsage + ' ' + (g.ubmUnits.join('/') || '-') + '/' + (g.dssUnits.join('/') || '-') + ' chg ' + g.ubmCharge + '/' + g.dssCharge;
+				if (g.issues.length) groups.push(t + ' / ' + d + ': ' + g.issues.join('; '));
+				if (g.notes.length) notes.push(t + ' / ' + d + ': ' + g.notes.join('; '));
+			});
+		});
+		return { id: id, ubm: res.billId, dss: res.idBill, customer: res.customer, vendor: res.vendor, linesU: res.lineCountU, linesD: res.lineCountD,
+			meters: res.meters.length, unpaired: res.unpairedMeters, fieldDiffs: res.fieldDiffs, groupDiffs: res.groupDiffs,
+			fields: fields, groups: groups, notes: notes, ms: ms, error: '' };
+	},
+
+	batchCsv() {
+		const rows = appsmith.store.bcBatch || [];
+		const q = v => '"' + String(v === null || v === undefined ? '' : v).split('"').join('""') + '"';
+		const cols = ['id', 'ubm', 'dss', 'customer', 'vendor', 'linesU', 'linesD', 'meters', 'unpaired', 'fieldDiffs', 'groupDiffs', 'fields', 'groups', 'notes', 'error', 'ms'];
+		return [cols.join(',')].concat(rows.map(r => cols.map(c => q(Array.isArray(r[c]) ? r[c].join(' || ') : r[c])).join(','))).join('\n');
 	},
 
 	_val(x) {
@@ -299,6 +368,13 @@ export default {
 		const al = this.aliases();
 		if (!ubmCodes[code] && al[code]) code = al[code];
 		return { code: ubmCodes[code] ? code : '', dsCode: hit[0], mapped: !!ubmCodes[code] };
+	},
+
+	// A unit in one spelling: DSS writes % where UBM writes PERCENT, and so on.
+	_unit(x) {
+		const u = String(x || '').trim().toUpperCase();
+		const same = { '%': 'PERCENT', PCT: 'PERCENT', THERMS: 'THERM', GALLON: 'GAL', GALLONS: 'GAL', KVA: 'KVA', KVAR: 'KVAR' };
+		return this._norm(same[u] || u);
 	},
 
 	// Factors that turn a DSS quantity into the UBM unit, when both are sizes of one unit
@@ -533,8 +609,8 @@ export default {
 				} else if (z(out.ubmUsage) !== z(out.dssUsage)) out.issues.push('Usage on one side only');
 				const ut = out.ubmTypes.join('/'), dt = out.dssTypes.join('/');
 				if (ut && dt && ut !== dt && !(out.ubmTypes.length === 1 && out.dssTypes.indexOf(ut) >= 0)) out.notes.push('Type: UBM ' + ut + ', DSS ' + dt);
-				const nu = s => this._norm(s);
-				if (out.ubmUnits.length && out.dssUnits.length && nu(out.ubmUnits.join()) !== nu(out.dssUnits.join())) {
+				const nu = list => list.map(x => this._unit(x)).join();
+				if (out.ubmUnits.length && out.dssUnits.length && nu(out.ubmUnits) !== nu(out.dssUnits)) {
 					// the same quantity in another size of unit (e.g. DSS MGal, UBM GAL) is a conversion, not an error
 					const conv = out.ubmUnits.length === 1 && out.dssUnits.length === 1 ? this._unitFactors(out.dssUnits[0], out.ubmUnits[0]) : [];
 					if (!conv.length) out.issues.push('Unit differs');

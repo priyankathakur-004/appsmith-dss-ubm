@@ -98,6 +98,11 @@ Both are configured as Appsmith datasources. Credentials live only in Appsmith; 
    - Third pass 2026-12-24 (1102500 clean; 1106200; 1110000):
      - 1106200: UBM combined the DSS `…_SUPPLY ONLY` gas meter into the distribution meter (UBM totals = both DSS meters). A meter on one side only whose utility and account (suffix ignored) match exactly one paired meter now has its lines compared there; both meters carry a note and it still counts as one meter on one side only. The vendor name differs for real (UBM "DTE-Entrata Only-No Invoice", DSS "DTE Energy (740786)").
      - 1110000: UBM current charges = DSS total due less previous balance (a credit adjustment), not DSS CurrentCharges1–3. Either now counts as a match, with a note. UBM again had no lines (2 of 9 bills so far).
+   - Fourth pass 2026-12-24: 1103500 clean; 1101000 (credit bill) flagged Load/Power Factor "PERCENT vs %": units are now compared in one spelling (`_unit`). 1108300 flags a real difference like 1108700: DSS previous balance $640.53 and total $478.06, UBM $0.00 and $153.72 (UBM drops the previous balance).
    - Still flagged: the service postcode is empty in DSS (`CASALineItem.ServiceAddressZipCode`) on all three meters while UBM has 32504. Possibly a real gap, possibly the wrong DSS column.
 3. Fill the DSS side for rate plan and the addresses, and confirm the billing-account column in ClientAccount.
 4. ~~Usage reads / description~~: settled on bill 1108625 (see UBM_Database above).
+
+## Batch test mode
+
+Open the page with `&batch=1` added to the URL. It shows a batch screen in place of the search: enter bill IDs or ranges (`1100000-1110000/100` = every 100th), up to 300, then press Run. The widget sends one bill at a time to `BillCompare.batchOne(id)`, which runs the same lookup and comparison as the normal page and appends a flat row to the `bcBatch` store. That keeps each JS call well under the 60 s limit. The table lists every difference and note per bill; "Download CSV" exports them through `BillCompare.batchCsv()`. Test a change against a whole range this way before pushing it, not one bill at a time.

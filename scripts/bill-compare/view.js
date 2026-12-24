@@ -134,8 +134,77 @@ function Result({ res }) {
   </div>`;
 }
 
+/* Batch mode (?batch=1): runs many bills one at a time and lists what each flags. */
+function parseIds(text) {
+  const out = [];
+  String(text || "").split(/[\s,;]+/).filter(Boolean).forEach(tok => {
+    const r = /^(\d+)-(\d+)(?:\/(\d+))?$/.exec(tok);
+    if (r) { const a = Number(r[1]), b = Number(r[2]), st = Math.max(1, Number(r[3] || 1));
+      for (let i = a; i <= b && out.length < 300; i += st) out.push(i); }
+    else if (/^\d+$/.test(tok)) out.push(Number(tok));
+  });
+  return Array.from(new Set(out)).slice(0, 300);
+}
+
+function BatchView({ m }) {
+  const [text, setText] = useState("1100000-1110000/100");
+  const [run, setRun] = useState(null);
+  const [stuck, setStuck] = useState([]);
+  const [onlyFlagged, setOnlyFlagged] = useState(true);
+  const rows = (m.batch || []).concat(stuck.filter(s => !(m.batch || []).some(r => r.id === s.id)));
+  const ids = parseIds(text);
+  const go = async () => {
+    setStuck([]);
+    setRun({ done: 0, total: ids.length });
+    appsmith.triggerEvent("onBatchReset");
+    await new Promise(r => setTimeout(r, 800));
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      appsmith.triggerEvent("onBatchOne", { id: id });
+      const t0 = Date.now();
+      while (!((appsmith.model.batch || []).some(r => r.id === id)) && Date.now() - t0 < 90000)
+        await new Promise(r => setTimeout(r, 400));
+      if (!((appsmith.model.batch || []).some(r => r.id === id)))
+        setStuck(s => s.concat([{ id: id, error: "No answer within 90 s", fields: [], groups: [], notes: [] }]));
+      setRun({ done: i + 1, total: ids.length });
+    }
+    setRun(r => Object.assign({}, r, { finished: true }));
+  };
+  const busy = run && !run.finished;
+  const flagged = r => r.error || r.fields.length || r.groups.length;
+  const shown = rows.filter(r => !onlyFlagged || flagged(r) || r.notes.length);
+  return html`<div className="wrap">
+    <h3>Batch test<span className="sub">Bill IDs, ranges like 1100000-1100500/10 (every 10th), up to 300</span></h3>
+    <div className="search">
+      <input value=${text} onChange=${e => setText(e.target.value)} style=${{ flex: 1 }} />
+      <button className="btn primary" disabled=${busy || !ids.length} onClick=${go}>${busy ? "Running…" : "Run " + ids.length + " bills"}</button>
+      <button className="btn" disabled=${!rows.length} onClick=${() => appsmith.triggerEvent("onBatchDownload")}>Download CSV</button>
+    </div>
+    ${run && html`<div className="chips">
+      <span className="chip">${run.done} / ${run.total} run</span>
+      <span className="chip warn">${rows.filter(r => r.error).length} errors</span>
+      <span className="chip warn">${rows.filter(r => !r.error && (r.fields.length || r.groups.length)).length} with differences</span>
+      <span className="chip ok">${rows.filter(r => !flagged(r)).length} clean</span>
+      <span className="grow"></span>
+      <label className="toggle"><input type="checkbox" checked=${onlyFlagged} onChange=${e => setOnlyFlagged(e.target.checked)} /> Only bills with flags or notes</label>
+    </div>`}
+    ${shown.length > 0 && html`<table>
+      <thead><tr><th>Bill</th><th>Customer / vendor</th><th>Lines U/D</th><th>Differences</th><th>Notes</th><th className="r">s</th></tr></thead>
+      <tbody>${shown.map(r => html`<tr key=${r.id} className=${flagged(r) ? "bad" : ""}>
+        <td className="code">${r.id}${r.dss ? html`<span className="sub">DSS ${r.dss}</span>` : ""}</td>
+        <td>${r.customer || ""}<span className="sub">${r.vendor || ""}</span></td>
+        <td>${r.error ? "" : r.linesU + " / " + r.linesD}</td>
+        <td>${r.error ? html`<span className="issue">${r.error}</span>` : r.fields.concat(r.groups).map((x, k) => html`<span key=${k} className="li">${x}</span>`)}</td>
+        <td>${r.notes.map((x, k) => html`<span key=${k} className="note">${x}</span>`)}</td>
+        <td className="r">${Math.round((r.ms || 0) / 1000)}</td>
+      </tr>`)}</tbody>
+    </table>`}
+  </div>`;
+}
+
 function App() {
   const m = useModel();
+  if (m.batchMode) return html`<${BatchView} m=${m} />`;
   const res = m.result || null;
   const [q, setQ] = useState("");
   useEffect(() => { if (res && res.q && !q) setQ(res.q); }, [res && res.q]);
