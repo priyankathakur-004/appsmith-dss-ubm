@@ -277,7 +277,13 @@ export default {
 	},
 
 	// Builds the whole comparison from the UBM rows and the DSS header and rows.
-	_compare(ubmRows, h, dssRows) {
+	_compare(ubmRowsIn, h, dssRows) {
+		// a null UBM value means the field is empty; null passed to _field means UBM has no such field
+		const ubmRows = (ubmRowsIn || []).map(r => {
+			const o = {};
+			Object.keys(r).forEach(k => { o[k] = r[k] === null || r[k] === undefined ? '' : r[k]; });
+			return o;
+		});
 		const M = this.mapping();
 		const ubmCodes = {};
 		M.items.forEach(i => { ubmCodes[i[1]] = true; });
