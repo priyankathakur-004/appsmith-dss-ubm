@@ -281,9 +281,10 @@ export default {
 		return x && y && elec.indexOf(x) >= 0 && elec.indexOf(y) >= 0 ? 1 : 0;
 	},
 
-	// An account without a DSS suffix such as _SUPPLY, _SUPPLY ONLY or " - DISTRIBUTION".
+	// An account without a DSS suffix such as _SUPPLY, _SUPPLY ONLY, " - DISTRIBUTION" or " DISTRIBUTION".
 	_acctBase(x) {
-		return this._norm(String(x || '').replace(/\s*[_-]\s*[A-Za-z][A-Za-z _]*$/, ''));
+		return this._norm(String(x || '').replace(/\s*[_-]\s*[A-Za-z][A-Za-z _]*$/, '')
+			.replace(/\s+(supply|distribution|dist|delivery|full service|electric|gas)( only)?$/i, ''));
 	},
 
 	_field(code, label, kind, u, d) {
@@ -408,7 +409,7 @@ export default {
 		const dAcc = d ? this._norm(this._acctBase(d.ServiceAccountNumber) && d.ServiceAccountNumber) : '';
 		if (f.status === 'diff' && dAcc && u && [u.meter_serial, u.service_address].some(x => this._norm(x) === dAcc))
 			return Object.assign(f, { status: 'close', note: 'DSS uses the service address ' + this._val(d.ServiceAccountNumber) + ' as the service account' });
-		if (f.status === 'diff' && /^item\s*\d+$/i.test(this._val(d && d.ServiceAccountNumber)))
+		if (f.status === 'diff' && /^item\s*\d+(\s*[_-].*)?$/i.test(this._val(d && d.ServiceAccountNumber)))
 			return Object.assign(f, { status: 'close', note: 'DSS names this service ' + this._val(d.ServiceAccountNumber) + ' instead of an account number' });
 		return f;
 	},
@@ -716,7 +717,10 @@ export default {
 				if (out.ubmUnits.length && out.dssUnits.length && nu(out.ubmUnits) !== nu(out.dssUnits)) {
 					// the same quantity in another size of unit (e.g. DSS MGal, UBM GAL) is a conversion, not an error
 					const conv = out.ubmUnits.length === 1 && out.dssUnits.length === 1 ? this._unitFactors(out.dssUnits[0], out.ubmUnits[0]) : [];
-					if (!conv.length) out.issues.push('Unit differs');
+					// DSS often keeps demand in kWh; the same number in kW is the same demand
+					const kwh = /DEM/.test(code) && nu(out.ubmUnits) === 'kw' && nu(out.dssUnits) === 'kwh' && out.ubmUsage !== null && out.dssUsage !== null && Math.abs(out.ubmUsage - out.dssUsage) <= 0.001 * Math.max(1, Math.abs(out.ubmUsage));
+					if (kwh) out.notes.push('DSS keeps this demand in kWh');
+					else if (!conv.length) out.issues.push('Unit differs');
 					else {
 						const ok = out.ubmUsage === null || out.dssUsage === null ? conv[0] :
 							conv.find(f => Math.abs(out.dssUsage * f - out.ubmUsage) <= Math.max(0.01, 0.001 * Math.abs(out.ubmUsage)));
@@ -778,6 +782,44 @@ export default {
 			// the split, not a repeat, explains the usage
 			g.notes = g.notes.filter(n => !/repeats the usage on rows/.test(n));
 		}));
+		// several lines on one side making up one line on the other: UBM $5.50 = DSS $1.93 + $3.01 + $0.56
+		const cents = x => Math.round(z(x) * 100);
+		const subset = (pool, target) => {
+			const n = Math.min(pool.length, 12);
+			let best = null;
+			const walk = (i, left, pick) => {
+				if (best) return;
+				if (left === 0 && pick.length >= 2) { best = pick.slice(); return; }
+				if (i >= n || pick.length >= 5) return;
+				walk(i + 1, left - pool[i].c, pick.concat([pool[i]]));
+				walk(i + 1, left, pick);
+			};
+			walk(0, target, []);
+			return best;
+		};
+		const open = (list, sd) => list.filter(x => !x.twin && x.issues.length && (sd === 'u' ? x.ubmCharge : x.dssCharge)).map(x => ({ g: x, c: cents(sd === 'u' ? x.ubmCharge : x.dssCharge) }));
+		const name = g => g.code || g.dsCodes.join('/') || 'unmapped';
+		// one only-in line against several only-in lines on the other side
+		[['u', 'd'], ['d', 'u']].forEach(([a, b]) => open(a === 'u' ? onlyU : onlyD, a).forEach(one => {
+			if (one.g.twin) return;
+			const pool = open(b === 'u' ? onlyU : onlyD, b);
+			const hit = subset(pool, one.c);
+			if (!hit) return;
+			const A = a === 'u' ? 'UBM' : 'DSS', Bn = b === 'u' ? 'UBM' : 'DSS';
+			const msg = 'Coded differently: ' + A + ' ' + name(one.g) + ' combines ' + Bn + ' ' + hit.map(h => name(h.g)).join(' + ');
+			[one].concat(hit).forEach(h => { h.g.twin = true; h.g.issues = [msg]; });
+		}));
+		// a line on both sides whose difference is several only-in lines on the other side
+		groups.filter(g => g.ubmCount && g.dssCount && g.issues.indexOf('Charge differs') >= 0 && !g.partTwin).forEach(g => {
+			const delta = cents(g.ubmCharge) - cents(g.dssCharge);
+			const sd = delta > 0 ? 'd' : 'u', pool = open(sd === 'u' ? onlyU : onlyD, sd);
+			const hit = subset(pool, Math.abs(delta));
+			if (!hit) return;
+			const msg = 'Coded differently: ' + (delta > 0 ? 'UBM' : 'DSS') + ' ' + name(g) + ' includes ' + (delta > 0 ? 'DSS' : 'UBM') + ' ' + hit.map(h => name(h.g)).join(' + ');
+			g.partTwin = true;
+			g.issues = g.issues.filter(i => i !== 'Charge differs').concat([msg]);
+			hit.forEach(h => { h.g.twin = true; h.g.issues = [msg]; });
+		});
 		// a usage-only line repeating the usage of a line under another code on the same side
 		[[onlyU, 'u'], [onlyD, 'd']].forEach(([list, sd]) => list.filter(x => !x.twin && x.issues.length).forEach(x => {
 			const chg = sd === 'u' ? x.ubmCharge : x.dssCharge, use = sd === 'u' ? x.ubmUsage : x.dssUsage;
