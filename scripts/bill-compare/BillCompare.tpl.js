@@ -407,8 +407,13 @@ export default {
 			return Object.assign(f, { status: 'close', note: 'DSS uses the billing account as the service account; UBM has the service account ' + this._val(u.account_code) });
 		// refuse and similar services: DSS names the service by its address, which UBM keeps as the meter
 		const dAcc = d ? this._norm(this._acctBase(d.ServiceAccountNumber) && d.ServiceAccountNumber) : '';
-		if (f.status === 'diff' && dAcc && u && [u.meter_serial, u.service_address].some(x => this._norm(x) === dAcc))
+		if (f.status === 'diff' && dAcc && u && [u.meter_serial, u.service_address].some(x => this._norm(x) === dAcc || (this._norm(x).length >= 8 && dAcc.length >= 8 && /\D/.test(dAcc) && (dAcc.indexOf(this._norm(x)) === 0 || this._norm(x).indexOf(dAcc) === 0))))
 			return Object.assign(f, { status: 'close', note: 'DSS uses the service address ' + this._val(d.ServiceAccountNumber) + ' as the service account' });
+		// a longer DSS number (a point of delivery ID) that holds the whole UBM account
+		const dig = v => String(v || '').replace(/\D/g, '');
+		const uD = dig(u && u.account_code), dD = dig(this._acctBase(d && d.ServiceAccountNumber));
+		if (f.status === 'diff' && uD.length >= 8 && dD.length > uD.length && dD.indexOf(uD) >= 0 && /^[\d\s-]+$/.test(this._val(u.account_code)))
+			return Object.assign(f, { status: 'close', note: 'The DSS number ' + this._val(d.ServiceAccountNumber) + ' holds the whole UBM account' });
 		if (f.status === 'diff' && /^item\s*\d+(\s*[_-].*)?$/i.test(this._val(d && d.ServiceAccountNumber)))
 			return Object.assign(f, { status: 'close', note: 'DSS names this service ' + this._val(d.ServiceAccountNumber) + ' instead of an account number' });
 		return f;
@@ -417,7 +422,7 @@ export default {
 	_meterFields(u, d) {
 		const has = !!d;
 		const x = (v) => has ? v : '';
-		return [
+		const F = [
 			this._utilityField(u, d, x),
 			this._serviceAccount(u, d, x),
 			this._meterField(u, d),
@@ -430,6 +435,12 @@ export default {
 			this._field('SERVICEADDRESSZIP', 'Service postcode', 'text', u && u.service_zip, x(d && d.ServiceAddressZipCode)),
 			this._field('RATECODE', 'Rate plan', 'text', u && u.rate_code, null)
 		];
+		// same start and end dates, days one apart: one side counts both the first and the last day
+		const by = c => F.find(f => f.code === c);
+		const days = by('DAYSOFSERVICE');
+		if (days.status === 'diff' && ['STARTDATE', 'ENDDATE'].every(c => by(c).status === 'same') && Math.abs(Number(days.ubm) - Number(days.dss)) === 1)
+			Object.assign(days, { status: 'close', note: (Number(days.ubm) > Number(days.dss) ? 'UBM' : 'DSS') + ' counts both the first and the last day' });
+		return F;
 	},
 
 	// The UBM code a DSS line should become, from the sheet.
@@ -448,7 +459,8 @@ export default {
 	// A unit in one spelling: DSS writes % where UBM writes PERCENT, and so on.
 	_unit(x) {
 		const u = String(x || '').trim().toUpperCase();
-		const same = { '%': 'PERCENT', PCT: 'PERCENT', THERMS: 'THERM', GALLON: 'GAL', GALLONS: 'GAL', KVA: 'KVA', KVAR: 'KVAR' };
+		const same = { '%': 'PERCENT', PCT: 'PERCENT', THERMS: 'THERM', GALLON: 'GAL', GALLONS: 'GAL', KVA: 'KVA', KVAR: 'KVAR',
+			M3: 'CUBICM', 'CU M': 'CUBICM', CUBICMETER: 'CUBICM', CUBICMETERS: 'CUBICM', CUFT: 'CF', 'CU FT': 'CF', CUBICFEET: 'CF' };
 		return this._norm(same[u] || u);
 	},
 
@@ -637,7 +649,8 @@ export default {
 			noUbmLines: noUbmLines,
 			billFields: billFields,
 			meters: meters,
-			unpairedMeters: pairs.filter(p => !p.u || !p.d).length,
+			// a meter whose lines were merged into another meter is not unpaired
+			unpairedMeters: pairs.filter(p => (!p.u || !p.d) && !p.host).length,
 			fieldDiffs: fieldDiffs,
 			groupDiffs: groupDiffs,
 			lineCountU: lineCountU,
