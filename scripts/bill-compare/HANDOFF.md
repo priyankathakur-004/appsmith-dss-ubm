@@ -120,3 +120,9 @@ To read a whole run as text from the browser: the page's Redux store holds it at
 Same 101 bills after the first fixes: 37 clean became 52, no errors. New 100: 51 clean, no errors. Fixed from it: DSS keeps a meter's own ID (Texas ESI ID) as its service account, which UBM keeps as `service_location` (1108600); DSS service accounts set up as "ITEM 1" (1104050); units in another order ("KWH/KW" and "kW/kWh"); the same usage on two DSS rows of one type (Wastewater 13 and Sewer 13, 1106050); lines on one side with nothing on them; the batch list printing lines of a bill with no DSS side (1107750).
 
 Use Chrome "Browser 1" (this Mac) for live tests; "Browser 2" kept dropping its tabs.
+
+### Third run (2026-12-28): re-test of the 201 bills, then 200 more
+
+Deployed 0b87815: the 201 bills ran with no errors, 52 + 54 clean (was 37 + 51); every fix from the second run confirmed on its bill. Wider run (1050000-1099500 every 500th, 1110100-1120000 every 100th): 200 bills, no errors, 104 clean, 5 with no DSS bill. Fixed from it: UBM files street lighting as LIGHTING where DSS has ELECTRIC (1092500); account suffixes with an underscore (" - SUPPLY_ELECTRIC"); a check digit on one side (6264167325-6); DSS using the billing account (1115400) or the service address (1053000, 1109400) as the service account; vendor names with words in another order or as an acronym (Blue Grass Energy / BGE); part of one side's line under another code on the other side, now one "coded differently" flag (1051500, 1088500, 1095000, 1095500); a usage-only line repeating another code's usage (1088000).
+
+The app now needs a Navigator sign-in (it was public before).

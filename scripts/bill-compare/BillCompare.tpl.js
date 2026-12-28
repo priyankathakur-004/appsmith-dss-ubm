@@ -247,7 +247,14 @@ export default {
 			const num = x => w(x).filter(t => /^\d{3,}$/.test(t));
 			const nu = num(u), nd = num(d);
 			const clash = nu.length && nd.length && !nu.some(t => nd.indexOf(t) >= 0);
-			return !clash && w(u)[0] === w(d)[0] ? 'close' : 'diff';
+			if (clash) return 'diff';
+			const words = x => w(x).filter(t => !/^\d+$/.test(t) && ['of', 'the', 'inc', 'llc', 'co', 'es', 'e', 's'].indexOf(t) < 0);
+			const wu = words(u), wd = words(d), short = wu.length <= wd.length ? wu : wd, long = short === wu ? wd : wu;
+			// City of Northampton and Northampton, City of-4121; Blue Grass Energy and BGE
+			const sameWords = short.length && short.every(t => long.indexOf(t) >= 0);
+			const acro = x => x.map(t => t.charAt(0)).join('');
+			const acronym = (wu.length === 1 && wu[0] === acro(wd)) || (wd.length === 1 && wd[0] === acro(wu));
+			return w(u)[0] === w(d)[0] || sameWords || acronym ? 'close' : 'diff';
 		}
 		if (kind === 'bool') {
 			const t = x => ['1', 'true', 't', 'yes', 'y'].indexOf(String(x).toLowerCase()) >= 0;
@@ -258,14 +265,25 @@ export default {
 			if (a === b) return 'same';
 			const tail = (x, y) => x.length >= 6 && y.length >= 6 && x.slice(-6) === y.slice(-6);
 			// DSS marks some accounts with a suffix, e.g. 52385-52063_SUPPLY
-			return tail(a, b) || (this._acctBase(u) && this._acctBase(u) === this._acctBase(d)) ? 'close' : 'diff';
+			const ba = this._acctBase(u), bb = this._acctBase(d);
+			// one side adds a check digit: 6264167325 and 6264167325-6
+			const check = ba.length >= 6 && bb.length >= 6 && Math.abs(ba.length - bb.length) <= 2 && /^\d+$/.test(ba + bb) && (ba.indexOf(bb) === 0 || bb.indexOf(ba) === 0);
+			return tail(a, b) || (ba && ba === bb) || check ? 'close' : 'diff';
 		}
 		return this._norm(u) === this._norm(d) ? 'same' : 'diff';
 	},
 
+	// The same utility under another name: UBM may file street lighting as LIGHTING, DSS as ELECTRIC.
+	_sameUtility(a, b) {
+		const x = this._norm(a), y = this._norm(b);
+		if (x === y) return 2;
+		const elec = ['electric', 'electricity', 'lighting', 'streetlighting', 'outdoorlighting', 'streetlight', 'streetlights'];
+		return x && y && elec.indexOf(x) >= 0 && elec.indexOf(y) >= 0 ? 1 : 0;
+	},
+
 	// An account without a DSS suffix such as _SUPPLY, _SUPPLY ONLY or " - DISTRIBUTION".
 	_acctBase(x) {
-		return this._norm(String(x || '').replace(/\s*[_-]\s*[A-Za-z][A-Za-z ]*$/, ''));
+		return this._norm(String(x || '').replace(/\s*[_-]\s*[A-Za-z][A-Za-z _]*$/, ''));
 	},
 
 	_field(code, label, kind, u, d) {
@@ -370,6 +388,13 @@ export default {
 		return this._field('METERSERIAL', 'Meter', 'account', um, d.meterReal.join(' / '));
 	},
 
+	_utilityField(u, d, x) {
+		const f = this._field('COMMODITY', 'Utility', 'text', u && u.commodity, x(d && d.Commodity));
+		if (f.status === 'diff' && u && d && this._sameUtility(u.commodity, d.Commodity))
+			return Object.assign(f, { status: 'close', note: 'Lighting is billed as electric' });
+		return f;
+	},
+
 	// DSS may keep the meter's own ID (e.g. a Texas ESI ID) as its service account,
 	// which UBM keeps as the service location
 	_serviceAccount(u, d, x) {
@@ -377,6 +402,12 @@ export default {
 		const loc = u ? this._norm(u.service_location) : '';
 		if (f.status === 'diff' && loc && d && this._acctBase(d.ServiceAccountNumber) === loc)
 			return Object.assign(f, { status: 'close', note: 'DSS service account is UBM service location ' + u.service_location });
+		if (f.status === 'diff' && u && d && this._norm(u.client_account) && this._acctBase(d.ServiceAccountNumber) === this._acctBase(u.client_account))
+			return Object.assign(f, { status: 'close', note: 'DSS uses the billing account as the service account; UBM has the service account ' + this._val(u.account_code) });
+		// refuse and similar services: DSS names the service by its address, which UBM keeps as the meter
+		const dAcc = d ? this._norm(this._acctBase(d.ServiceAccountNumber) && d.ServiceAccountNumber) : '';
+		if (f.status === 'diff' && dAcc && u && [u.meter_serial, u.service_address].some(x => this._norm(x) === dAcc))
+			return Object.assign(f, { status: 'close', note: 'DSS uses the service address ' + this._val(d.ServiceAccountNumber) + ' as the service account' });
 		if (f.status === 'diff' && /^item\s*\d+$/i.test(this._val(d && d.ServiceAccountNumber)))
 			return Object.assign(f, { status: 'close', note: 'DSS names this service ' + this._val(d.ServiceAccountNumber) + ' instead of an account number' });
 		return f;
@@ -386,7 +417,7 @@ export default {
 		const has = !!d;
 		const x = (v) => has ? v : '';
 		return [
-			this._field('COMMODITY', 'Utility', 'text', u && u.commodity, x(d && d.Commodity)),
+			this._utilityField(u, d, x),
 			this._serviceAccount(u, d, x),
 			this._meterField(u, d),
 			this._field('BILLTYPE', 'Vendor type / bill class', 'text', u && u.bill_type, x(d && d.BillClass)),
@@ -512,8 +543,9 @@ export default {
 		// pair meters: same utility first, then account, meter and dates
 		const score = (u, d) => {
 			const a = u.row, b = d.row;
-			if (this._norm(a.commodity) !== this._norm(b.Commodity)) return 0;
-			let s = 10;
+			const same = this._sameUtility(a.commodity, b.Commodity);
+			if (!same) return 0;
+			let s = same === 2 ? 10 : 6;
 			if (this._status('account', this._val(a.account_code), this._val(b.ServiceAccountNumber)) !== 'diff' ||
 				(this._val(a.service_location) && this._norm(a.service_location) === this._acctBase(b.ServiceAccountNumber))) s += 4;
 			const um = this._norm(a.meter_serial);
@@ -728,6 +760,33 @@ export default {
 				twin.issues = ['Coded differently: UBM ' + (twin.code || 'no code') + ', DSS ' + (d.code || d.dsCodes.join('/') || 'unmapped')];
 			}
 		});
+		// part of one side's line under another code on the other side: DSS Generation 912 kWh, $16.09
+		// against UBM Generation 608 kWh plus UBM Adjustment 304 kWh, $16.09
+		const z = x => x === null ? 0 : x, nearU = (a, b) => Math.abs(a - b) <= Math.max(0.01, 0.001 * Math.abs(b));
+		const both = groups.filter(g => g.ubmCount && g.dssCount && g.issues.indexOf('Charge differs') >= 0);
+		[[onlyU, 'u'], [onlyD, 'd']].forEach(([list, sd]) => list.filter(x => !x.twin && x.issues.length).forEach(x => {
+			const chg = sd === 'u' ? x.ubmCharge : x.dssCharge, use = sd === 'u' ? x.ubmUsage : x.dssUsage;
+			if (!chg) return;
+			const g = both.find(g => !g.partTwin && Math.abs((sd === 'u' ? z(g.dssCharge) - z(g.ubmCharge) : z(g.ubmCharge) - z(g.dssCharge)) - chg) <= 0.01);
+			if (!g) return;
+			g.partTwin = x.twin = true;
+			const from = sd === 'u' ? 'DSS' : 'UBM', to = sd === 'u' ? 'UBM' : 'DSS';
+			const msg = 'Coded differently: part of ' + from + ' ' + (g.code || '?') + ' is ' + to + ' ' + (x.code || x.dsCodes.join('/') || 'unmapped');
+			x.issues = [msg];
+			const usageExplained = use !== null && g.ubmUsage !== null && g.dssUsage !== null && nearU(Math.abs(g.dssUsage - g.ubmUsage), Math.abs(use));
+			g.issues = g.issues.filter(i => i !== 'Charge differs' && !(usageExplained && i === 'Usage differs')).concat([msg]);
+			// the split, not a repeat, explains the usage
+			g.notes = g.notes.filter(n => !/repeats the usage on rows/.test(n));
+		}));
+		// a usage-only line repeating the usage of a line under another code on the same side
+		[[onlyU, 'u'], [onlyD, 'd']].forEach(([list, sd]) => list.filter(x => !x.twin && x.issues.length).forEach(x => {
+			const chg = sd === 'u' ? x.ubmCharge : x.dssCharge, use = sd === 'u' ? x.ubmUsage : x.dssUsage;
+			if (chg || !use) return;
+			const y = groups.find(y => y !== x && (sd === 'u' ? y.ubmCount && y.ubmCharge : y.dssCount && y.dssCharge) && nearU(sd === 'u' ? y.ubmUsage || 0 : y.dssUsage || 0, use));
+			if (!y) return;
+			x.issues = [];
+			x.notes.push((sd === 'u' ? 'UBM' : 'DSS') + ' repeats the usage of ' + (y.code || y.dsCodes.join('/')) + ' on a usage-only line');
+		}));
 		return groups;
 	}
 };
