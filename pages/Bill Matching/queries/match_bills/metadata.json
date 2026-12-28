@@ -29,7 +29,7 @@
     ],
     "name": "match_bills",
     "pageId": "Bill Matching",
-    "runBehaviour": "AUTOMATIC",
+    "runBehaviour": "MANUAL",
     "userSetOnLoad": false
   }
 }
