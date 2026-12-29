@@ -148,3 +148,9 @@ Re-run of the same 300 on deployed b95da77: no errors and no timeouts, 167 clean
 ### Sixth run (2026-12-29, on master): older and newer bills
 
 Bill IDs run from about 600000 (older ones have no DSS bill) to about 1606000. 600000-996000, 1150000-1546000 and 1550000-1946000 every 4000th: no page errors; 62 and 57 clean of each 100; of the third 100 only 15 are bills (9 clean), the rest show "Not a UBM or DSS bill". Fixed from it: square feet written SQFEET in UBM and SqFt in DSS (1242000); water billed by the ton in DSS and in cubic metres in UBM, same number (1394000), now a note; a ton for any other utility stays flagged. Checked and right as flagged: 688000 (1270 lines) has four meters whose account numbers are typed differently (871830 vs 8718380); the pairing by service address is correct.
+
+Re-run of the same sample on deployed 36a45e3 (master): 215 bills, no errors, 129 clean (was 128); 1242000 has no flags left and 1394000 shows "A ton of water is a cubic metre"; no bill in the sample has "Unit differs" any more.
+
+### Seventh run (2026-12-29, on master): 296 more bills
+
+602000-998000 and 1152000-1548000 every 4000th, 1548000-1606000 every 600th: no page errors; 51, 60 and 50 clean; 1 with no DSS bill. Fixed from it: vendor codes where one adds to the other (BLACKHILLS and BLACKHILLSENERGY, 622000; PEC and PECINC660069, 972000), now "close"; vendor names that differ only by spaces (Con Edison - 1702 and ConEdison, 946000); street words written in full or short (700 ANNAPOLIS RD and ROAD, 1563000); power factor as a percent on one side and a fraction on the other (84.9 and 0.849, 1192000); a demand line DSS also lists in kVA next to kW with the same usage (1557000). The test checks in the scratchpad were lost overnight; they are now one file of 39 checks (reg.cjs) plus the render test, which needed one line changed for Node 22 (navigator is read-only there).

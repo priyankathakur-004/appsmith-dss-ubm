@@ -236,8 +236,16 @@ export default {
 		}
 		// one system may add the town or unit after the street: 3809 LEVEE CIR E and 3809 LEVEE CIR E HLTS
 		if (kind === 'address') {
-			const a = this._norm(u), b = this._norm(d);
+			// ROAD and RD, STREET and ST, and so on, are one word
+			const ab = { road: 'rd', street: 'st', avenue: 'ave', av: 'ave', boulevard: 'blvd', drive: 'dr', lane: 'ln', court: 'ct', place: 'pl', parkway: 'pkwy', highway: 'hwy', circle: 'cir', suite: 'ste', north: 'n', south: 's', east: 'e', west: 'w', terrace: 'ter', square: 'sq' };
+			const st = x => String(x).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(t => ab[t] || t).join('');
+			const a = st(u), b = st(d);
 			return a === b ? 'same' : a.indexOf(b) === 0 || b.indexOf(a) === 0 ? 'close' : 'diff';
+		}
+		// vendor codes: one system may add to the other's code (BLACKHILLS and BLACKHILLSENERGY)
+		if (kind === 'code') {
+			const a = this._norm(u), b = this._norm(d);
+			return a === b ? 'same' : Math.min(a.length, b.length) >= 3 && (a.indexOf(b) === 0 || b.indexOf(a) === 0) ? 'close' : 'diff';
 		}
 		if (kind === 'name') {
 			if (this._norm(u) === this._norm(d)) return 'same';
@@ -254,7 +262,9 @@ export default {
 			const sameWords = short.length && short.every(t => long.indexOf(t) >= 0);
 			const acro = x => x.map(t => t.charAt(0)).join('');
 			const acronym = (wu.length === 1 && wu[0] === acro(wd)) || (wd.length === 1 && wd[0] === acro(wu));
-			return w(u)[0] === w(d)[0] || sameWords || acronym ? 'close' : 'diff';
+			// Con Edison and ConEdison: the same words written with or without spaces
+			const joined = wu.join('') === wd.join('');
+			return w(u)[0] === w(d)[0] || sameWords || acronym || joined ? 'close' : 'diff';
 		}
 		if (kind === 'bool') {
 			const t = x => ['1', 'true', 't', 'yes', 'y'].indexOf(String(x).toLowerCase()) >= 0;
@@ -323,7 +333,7 @@ export default {
 			this._field('*ClientID', 'FDG client', 'text', u.fdg_client, d(this._clientCode(c, u.fdg_client))),
 			this._field('*ORIGINAL FILE NAME', 'Original file name', 'text', u.fdg_file, d(this._pick(b, ['OriginalFileName', 'CurrentFileName']) || (h && h.CurrentFilename))),
 			this._field('REMITNAME', 'Vendor', 'name', u.vendor_name, d(this._pick(v, ['VendorName', 'Name', 'Vendor', 'Description']))),
-			this._field('VENDORCODE', 'Vendor code', 'text', u.vendor_code, d(h && h.VendorCode)),
+			this._field('VENDORCODE', 'Vendor code', 'code', u.vendor_code, d(h && h.VendorCode)),
 			this._field('CLIENTACCOUNT', 'Billing account', 'account', u.client_account, d(this._pick(a, ['AccountNumber', 'ClientAccountNumber', 'AccountNumberRaw', 'Number', 'AccountCode']))),
 			this._field('INVOICENUMBER', 'Invoice number', 'text', u.invoice_number, d(h && h.InvoiceNumber)),
 			this._field('STATEMENTDATE', 'Invoice date', 'date', u.statement_date, d(h && h.InvoiceDate)),
@@ -725,6 +735,13 @@ export default {
 						else out.issues.push('Usage differs');
 					}
 				} else if (z(out.ubmUsage) !== z(out.dssUsage)) out.issues.push('Usage on one side only');
+				// power and load factors: one side may give 84.9 (percent) where the other gives 0.849
+				const pi = out.issues.indexOf('Usage differs');
+				if (pi >= 0 && /POWERFACTOR|LOADFACTOR/.test(code) && out.ubmUsage && out.dssUsage &&
+					[out.ubmUsage / out.dssUsage, out.dssUsage / out.ubmUsage].some(r => Math.abs(r - 100) <= 0.1)) {
+					out.issues.splice(pi, 1);
+					out.notes.push((out.ubmUsage > out.dssUsage ? 'UBM' : 'DSS') + ' gives this as a percent, ' + (out.ubmUsage > out.dssUsage ? 'DSS' : 'UBM') + ' as a fraction');
+				}
 				const ut = out.ubmTypes.join('/'), dt = out.dssTypes.join('/');
 				if (ut && dt && ut !== dt && !(out.ubmTypes.length === 1 && out.dssTypes.indexOf(ut) >= 0)) out.notes.push('Type: UBM ' + ut + ', DSS ' + dt);
 				const nu = list => Array.from(new Set(list.map(x => this._unit(x)))).sort().join();
@@ -735,8 +752,13 @@ export default {
 					const kwh = /DEM/.test(code) && nu(out.ubmUnits) === 'kw' && nu(out.dssUnits) === 'kwh' && out.ubmUsage !== null && out.dssUsage !== null && Math.abs(out.ubmUsage - out.dssUsage) <= 0.001 * Math.max(1, Math.abs(out.ubmUsage));
 					// water is billed by the ton in some countries: a ton of water is a cubic metre
 					const tonWater = /WATER/i.test(String(commodity || '')) && [nu(out.ubmUnits), nu(out.dssUnits)].sort().join() === 'cubicm,ton' && out.ubmUsage !== null && out.dssUsage !== null && Math.abs(out.ubmUsage - out.dssUsage) <= 0.001 * Math.max(1, Math.abs(out.ubmUsage));
+					// one side also lists the same line in a second unit (DSS kVA and kW, UBM kW), same usage
+					const su = Array.from(new Set(out.ubmUnits.map(x => this._unit(x)))), sd = Array.from(new Set(out.dssUnits.map(x => this._unit(x))));
+					const sub = su.every(x => sd.indexOf(x) >= 0) ? sd.filter(x => su.indexOf(x) < 0) : sd.every(x => su.indexOf(x) >= 0) ? su.filter(x => sd.indexOf(x) < 0) : null;
+					const extra = sub && sub.length && out.ubmUsage !== null && out.dssUsage !== null && out.issues.indexOf('Usage differs') < 0;
 					if (kwh) out.notes.push('DSS keeps this demand in kWh');
 					else if (tonWater) out.notes.push('A ton of water is a cubic metre');
+					else if (extra) out.notes.push((su.length > sd.length ? 'UBM' : 'DSS') + ' also lists this in ' + (su.length > sd.length ? out.ubmUnits : out.dssUnits).filter(x => sub.indexOf(this._unit(x)) >= 0).join(', ') + '; the usage is the same');
 					else if (!conv.length) out.issues.push('Unit differs');
 					else {
 						const ok = out.ubmUsage === null || out.dssUsage === null ? conv[0] :
