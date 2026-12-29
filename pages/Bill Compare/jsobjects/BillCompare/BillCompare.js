@@ -460,7 +460,8 @@ export default {
 	_unit(x) {
 		const u = String(x || '').trim().toUpperCase();
 		const same = { '%': 'PERCENT', PCT: 'PERCENT', THERMS: 'THERM', GALLON: 'GAL', GALLONS: 'GAL', KVA: 'KVA', KVAR: 'KVAR',
-			M3: 'CUBICM', 'CU M': 'CUBICM', CUBICMETER: 'CUBICM', CUBICMETERS: 'CUBICM', CUFT: 'CF', 'CU FT': 'CF', CUBICFEET: 'CF' };
+			M3: 'CUBICM', 'CU M': 'CUBICM', CUBICMETER: 'CUBICM', CUBICMETERS: 'CUBICM', CUFT: 'CF', 'CU FT': 'CF', CUBICFEET: 'CF',
+			SQFEET: 'SQFT', 'SQ FT': 'SQFT', SQUAREFEET: 'SQFT', SQFOOT: 'SQFT', TONS: 'TON' };
 		return this._norm(same[u] || u);
 	},
 
@@ -732,7 +733,10 @@ export default {
 					const conv = out.ubmUnits.length === 1 && out.dssUnits.length === 1 ? this._unitFactors(out.dssUnits[0], out.ubmUnits[0]) : [];
 					// DSS often keeps demand in kWh; the same number in kW is the same demand
 					const kwh = /DEM/.test(code) && nu(out.ubmUnits) === 'kw' && nu(out.dssUnits) === 'kwh' && out.ubmUsage !== null && out.dssUsage !== null && Math.abs(out.ubmUsage - out.dssUsage) <= 0.001 * Math.max(1, Math.abs(out.ubmUsage));
+					// water is billed by the ton in some countries: a ton of water is a cubic metre
+					const tonWater = /WATER/i.test(String(commodity || '')) && [nu(out.ubmUnits), nu(out.dssUnits)].sort().join() === 'cubicm,ton' && out.ubmUsage !== null && out.dssUsage !== null && Math.abs(out.ubmUsage - out.dssUsage) <= 0.001 * Math.max(1, Math.abs(out.ubmUsage));
 					if (kwh) out.notes.push('DSS keeps this demand in kWh');
+					else if (tonWater) out.notes.push('A ton of water is a cubic metre');
 					else if (!conv.length) out.issues.push('Unit differs');
 					else {
 						const ok = out.ubmUsage === null || out.dssUsage === null ? conv[0] :

@@ -144,3 +144,7 @@ Re-run of the same 300 on deployed 3b94936: no errors, 155 clean (was 153). Each
 Left flagged as real: DSS service postcode empty (53 bills), previous balance missing in UBM, empty DSS invoice numbers, different remit numbers, bill types (1041250, 1077750, 1131600), PG&E account 7369641907-3 vs 9369641691 (1058750), vendor and account (1134900: Dominion vs Enbridge), current charges off by $5 or $10 (1066750, 1140000), invoice date two weeks apart (1065750).
 
 Re-run of the same 300 on deployed b95da77: no errors and no timeouts, 167 clean (was 162). Each fix confirmed on its bill: 1007250 cubic metres no longer flagged, 1065250 and 1139250 accounts close, days one apart close on 1033250, 1064750, 1070750 and 1071750, and 1022250 has no meters "on one side only".
+
+### Sixth run (2026-12-29, on master): older and newer bills
+
+Bill IDs run from about 600000 (older ones have no DSS bill) to about 1606000. 600000-996000, 1150000-1546000 and 1550000-1946000 every 4000th: no page errors; 62 and 57 clean of each 100; of the third 100 only 15 are bills (9 clean), the rest show "Not a UBM or DSS bill". Fixed from it: square feet written SQFEET in UBM and SqFt in DSS (1242000); water billed by the ton in DSS and in cubic metres in UBM, same number (1394000), now a note; a ton for any other utility stays flagged. Checked and right as flagged: 688000 (1270 lines) has four meters whose account numbers are typed differently (871830 vs 8718380); the pairing by service address is correct.
